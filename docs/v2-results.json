@@ -1,0 +1,487 @@
+{
+  "date": "2026-12-21",
+  "scope": "loopback only",
+  "mongo": "7.0.14",
+  "redis": "7.2.7",
+  "prisma": "5.22.0",
+  "route": "GET /api/v1/users/profile",
+  "versions": {
+    "v1": {
+      "revision": "176fac7c157404b348852977a2e2050f1b9747bc",
+      "sessionHttpStatuses": {
+        "donorAccessAfterRotation": 200,
+        "donorAccessAfterLogout": 200,
+        "donorRefreshAfterLogout": 401,
+        "adminRefreshAfterRotation": 200,
+        "adminAccessAfterLogout": 200,
+        "adminRefreshAfterLogout": 200,
+        "disabledAdminRefresh": 200
+      },
+      "pilot": {
+        "node": "v22.24.0",
+        "parallelism": 9,
+        "concurrency": 8,
+        "warmup": 80,
+        "trials": [
+          {
+            "workers": 1,
+            "distribution": [
+              800
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 1096.56,
+            "rps": 729.55,
+            "p50Ms": 10.47,
+            "p95Ms": 15.24,
+            "p99Ms": 19.52
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              400,
+              400
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 939.66,
+            "rps": 851.37,
+            "p50Ms": 8.75,
+            "p95Ms": 14.42,
+            "p99Ms": 18.48
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              400,
+              400
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 949.47,
+            "rps": 842.57,
+            "p50Ms": 8.37,
+            "p95Ms": 16.03,
+            "p99Ms": 22.39
+          },
+          {
+            "workers": 1,
+            "distribution": [
+              800
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 984.9,
+            "rps": 812.27,
+            "p50Ms": 9.53,
+            "p95Ms": 13.86,
+            "p99Ms": 19.26
+          },
+          {
+            "workers": 1,
+            "distribution": [
+              800
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 963.04,
+            "rps": 830.7,
+            "p50Ms": 9.06,
+            "p95Ms": 14.99,
+            "p99Ms": 20.07
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              400,
+              400
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 802.11,
+            "rps": 997.37,
+            "p50Ms": 7.48,
+            "p95Ms": 11.77,
+            "p99Ms": 16.9
+          }
+        ]
+      },
+      "main": {
+        "node": "v22.24.0",
+        "parallelism": 9,
+        "concurrency": 8,
+        "warmup": 400,
+        "trials": [
+          {
+            "workers": 1,
+            "distribution": [
+              4000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 4591.32,
+            "rps": 871.21,
+            "p50Ms": 8.54,
+            "p95Ms": 14.26,
+            "p99Ms": 21.08
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              2000,
+              2000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 3910.09,
+            "rps": 1022.99,
+            "p50Ms": 6.76,
+            "p95Ms": 13.12,
+            "p99Ms": 26.14
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              2000,
+              2000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 3395.46,
+            "rps": 1178.04,
+            "p50Ms": 6.28,
+            "p95Ms": 11.13,
+            "p99Ms": 16.9
+          },
+          {
+            "workers": 1,
+            "distribution": [
+              4000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 4032.51,
+            "rps": 991.94,
+            "p50Ms": 7.72,
+            "p95Ms": 11.98,
+            "p99Ms": 16.76
+          },
+          {
+            "workers": 1,
+            "distribution": [
+              4000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 4392.6,
+            "rps": 910.62,
+            "p50Ms": 8.04,
+            "p95Ms": 14.13,
+            "p99Ms": 23.5
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              2000,
+              2000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 3483.46,
+            "rps": 1148.28,
+            "p50Ms": 6.38,
+            "p95Ms": 11.6,
+            "p99Ms": 18.59
+          }
+        ]
+      }
+    },
+    "v2": {
+      "revision": "22a7a65f7eee0f31344db6f9017319239aef6420",
+      "sessionHttpStatuses": {
+        "donorAccessAfterRotation": 401,
+        "donorAccessAfterLogout": 401,
+        "donorRefreshAfterLogout": 401,
+        "adminRefreshAfterRotation": 401,
+        "adminAccessAfterLogout": 401,
+        "adminRefreshAfterLogout": 401,
+        "disabledAdminRefresh": 401
+      },
+      "pilot": {
+        "node": "v22.24.0",
+        "parallelism": 9,
+        "concurrency": 8,
+        "warmup": 80,
+        "trials": [
+          {
+            "workers": 1,
+            "distribution": [
+              800
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 1416.31,
+            "rps": 564.85,
+            "p50Ms": 12.74,
+            "p95Ms": 25.24,
+            "p99Ms": 34.26
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              400,
+              400
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 1686.81,
+            "rps": 474.27,
+            "p50Ms": 14.14,
+            "p95Ms": 31.48,
+            "p99Ms": 72.29
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              400,
+              400
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 1531.99,
+            "rps": 522.2,
+            "p50Ms": 13.01,
+            "p95Ms": 28.94,
+            "p99Ms": 42.49
+          },
+          {
+            "workers": 1,
+            "distribution": [
+              800
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 1470.45,
+            "rps": 544.05,
+            "p50Ms": 12.54,
+            "p95Ms": 25.64,
+            "p99Ms": 49.93
+          },
+          {
+            "workers": 1,
+            "distribution": [
+              800
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 1107.46,
+            "rps": 722.37,
+            "p50Ms": 10.27,
+            "p95Ms": 15.29,
+            "p99Ms": 21.01
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              400,
+              400
+            ],
+            "count": 800,
+            "failures": 0,
+            "elapsedMs": 938.24,
+            "rps": 852.66,
+            "p50Ms": 8.71,
+            "p95Ms": 14.11,
+            "p99Ms": 17.39
+          }
+        ]
+      },
+      "main": {
+        "node": "v22.24.0",
+        "parallelism": 9,
+        "concurrency": 8,
+        "warmup": 400,
+        "trials": [
+          {
+            "workers": 1,
+            "distribution": [
+              4000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 5961.9,
+            "rps": 670.93,
+            "p50Ms": 10.71,
+            "p95Ms": 20.63,
+            "p99Ms": 29.77
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              2000,
+              2000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 4684.19,
+            "rps": 853.94,
+            "p50Ms": 8.7,
+            "p95Ms": 14.77,
+            "p99Ms": 19.79
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              2000,
+              2000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 4177.56,
+            "rps": 957.5,
+            "p50Ms": 7.69,
+            "p95Ms": 12.91,
+            "p99Ms": 17.98
+          },
+          {
+            "workers": 1,
+            "distribution": [
+              4000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 5306.76,
+            "rps": 753.76,
+            "p50Ms": 9.46,
+            "p95Ms": 17.17,
+            "p99Ms": 30.25
+          },
+          {
+            "workers": 1,
+            "distribution": [
+              4000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 4840.22,
+            "rps": 826.41,
+            "p50Ms": 8.58,
+            "p95Ms": 16.56,
+            "p99Ms": 31.19
+          },
+          {
+            "workers": 2,
+            "distribution": [
+              2000,
+              2000
+            ],
+            "count": 4000,
+            "failures": 0,
+            "elapsedMs": 3974.96,
+            "rps": 1006.3,
+            "p50Ms": 7.3,
+            "p95Ms": 12.33,
+            "p99Ms": 16.24
+          }
+        ]
+      },
+      "passedLocalChecks": [
+        "signup accepted",
+        "no user before verification",
+        "login before verification denied",
+        "invalid code denied",
+        "account verified",
+        "verification replay denied",
+        "signup accepted",
+        "no user before verification",
+        "login before verification denied",
+        "invalid code denied",
+        "account verified",
+        "verification replay denied",
+        "access-only logout",
+        "access-only logout cancels refresh",
+        "one concurrent refresh succeeds",
+        "login after verification",
+        "authenticated profile",
+        "refresh success",
+        "rotated refresh rejected",
+        "old access rejected",
+        "logout",
+        "refresh after logout denied",
+        "invalid token returns 401",
+        "recovery requested",
+        "wrong account denied",
+        "reset success",
+        "reset replay denied",
+        "reset invalidates session",
+        "old password rejected",
+        "new password accepted",
+        "/auth/change-password",
+        "password change invalidates session",
+        "new password accepted",
+        "/users/change-password",
+        "password change invalidates session",
+        "admin login",
+        "admin access-only logout",
+        "admin access-only logout cancels refresh",
+        "admin rotation",
+        "old admin refresh rejected",
+        "admin logout",
+        "admin logout invalidates refresh",
+        "disabled admin refresh denied",
+        "disabled admin access denied",
+        "bootstrap preserves disabled state",
+        "bootstrap preserves password",
+        "resend cooldown",
+        "challenge attempt 1",
+        "challenge attempt 2",
+        "challenge attempt 3",
+        "challenge attempt 4",
+        "challenge attempt 5",
+        "exhausted code invalidated",
+        "resend IP quota 1",
+        "resend IP quota 2",
+        "resend IP quota 3",
+        "resend IP quota 4",
+        "resend IP quota 5",
+        "resend IP quota 6",
+        "separate verification budget",
+        "resend counter has a two-minute window",
+        "resend budget recovers after expiry",
+        "unknown address gets generic response",
+        "no recovery mail for unknown account",
+        "unknown address shares cooldown policy",
+        "start resend test",
+        "pending registration excludes raw password",
+        "challenge TTL bounded",
+        "resend after cooldown",
+        "replaced code rejected",
+        "exactly one concurrent activation",
+        "expired code rejected",
+        "provider rejection surfaced",
+        "failed delivery cleared",
+        "account login quota 1",
+        "account login quota 2",
+        "account login quota 3",
+        "account login quota 4",
+        "account login quota 5",
+        "account login quota 6",
+        "account login quota 7",
+        "account login quota 8",
+        "account login quota 9",
+        "account login quota 10",
+        "account login quota 11",
+        "start second recovery",
+        "recovery code cannot verify email",
+        "change while recovery pending",
+        "password change invalidates recovery",
+        "donor session denied in admin scope",
+        "soft delete account",
+        "deleted account refresh denied",
+        "deleted account access denied",
+        "deleted account login denied"
+      ],
+      "mail": "Captured locally. Provider rejection simulated. No inbox evidence."
+    }
+  }
+}

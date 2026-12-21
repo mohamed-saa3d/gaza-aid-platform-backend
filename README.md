@@ -6,7 +6,8 @@ A bilingual aid platform for browsing relief projects, following updates and man
 
 ## What changed
 
-The first improvement asks caches to keep health checks fresh. The V2 review also mapped **67 operations across 14 modules** and identified 15 gaps between the routes and published API descriptions after aligning prefixes. Account verification is the next milestone. The [measurement notes](docs/V2.md#scorecard) distinguish current results from planned work.
+V2 rejected **7 of 7** stale or disabled session cases, up from **1 of 7** in V1. A local comparison of **48,000 authenticated reads** shows the cost of checking sessions and the effect of a second process. See the [scorecard](docs/V2.md#scorecard), [per-trial data](docs/v2-results.json) and [test runner](scripts/profile-load.mjs). Real inbox delivery is still unmeasured.
+
 
 **Demo scope.** Checkout links and wallet records illustrate donation journeys. No real money is collected or disbursed. Use synthetic data and an isolated database for demonstrations. Live financial processing is outside this portfolio iteration.
 
@@ -17,7 +18,7 @@ The first improvement asks caches to keep health checks fresh. The V2 review als
 | HTTP | [Express application](src/app.ts) with TypeScript, Zod and public Arabic / English content |
 | Domains | [Feature modules](src/modules) group routes, controllers, validation and services |
 | Storage | [Prisma schemas](prisma/schema) for MongoDB with replica set support for transactions |
-| Background work | Redis, BullMQ and a [worker](src/workers/index.ts) for Resend email delivery |
+| Background work | Direct delivery through Resend for OTPs. Redis, BullMQ and a [worker](src/workers/index.ts) for background mail |
 | Deployment | [Node server](src/server.ts) or [Vercel entry point](api/index.ts) with a separately hosted worker |
 
 ## Review locally
@@ -42,5 +43,6 @@ The local server starts workers and provisions the configured administrator. Use
 
 - User and admin sessions have separate HttpOnly cookies. Protected requests also support bearer access tokens.
 - Email verification takes `email` and a six-digit `otp`. Receiving the initial registration response alone does not establish an account.
+- Reset now requires `email`, `otp` and `newPassword`. Reauthenticate after changing a password or upgrading from V1.
 - Image uploads use multipart form data with `image` for projects and news or `avatar` for a profile. Hosting limits can be lower than the application limit.
 - The demonstration withdrawal request accepts an integer `amount` in minor units.
