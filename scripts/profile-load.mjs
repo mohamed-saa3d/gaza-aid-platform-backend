@@ -18,8 +18,8 @@ process.env.RATE_LIMIT_MAX_READ_REQUESTS = '1000000';
 const host = '127.0.0.1';
 const url = port => 'http://' + host + ':' + port + '/api/v1';
 const concurrency = 8;
-const warmup = 80;
-const samples = 800;
+const warmup = 400;
+const samples = 4000;
 const round = value => Number(value.toFixed(2));
 
 async function listen(server) {
