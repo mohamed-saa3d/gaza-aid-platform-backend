@@ -1,0 +1,103 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { AdminRole, Role, type Prisma } from '@prisma/client';
+import { prisma } from '../../shared/database/prisma';
+import { AppError } from '../../shared/errors/app-error';
+import { signRefreshToken, signToken, verifyRefreshToken, type AuthTokenPayload } from '../../shared/utils/jwt';
+
+type Principal = { id: string; email: string; role: Role | AdminRole };
+const fingerprint = (token: string) => createHash('sha256').update(token).digest('hex');
+const invalid = () => new AppError('Session is invalid or expired', 401);
+
+export async function startSession(principal: Principal, db: Prisma.TransactionClient = prisma,
+  familyId: string = randomUUID()) {
+  const { id, role, email } = principal;
+  const sessionId = randomUUID();
+  const claims = { id, role, email, sessionId, isAdmin: role === AdminRole.ADMIN };
+  const refreshToken = signRefreshToken(claims);
+  const expiresAt = new Date(verifyRefreshToken(refreshToken).exp! * 1000);
+  const data = { id: sessionId, tokenHash: fingerprint(refreshToken), expiresAt, revokedAt: null };
+  if (claims.isAdmin) {
+    await db.adminSession.create({ data: { ...data, adminId: id } });
+  } else {
+    await db.refreshSession.create({ data: { ...data, userId: id, familyId } });
+  }
+  return { refreshToken, accessToken: signToken(claims), role };
+}
+
+export function matchesScope(payload: AuthTokenPayload, admin: boolean) {
+  return !!payload.sessionId && !!payload.id && (admin
+    ? payload.role === AdminRole.ADMIN && payload.isAdmin === true
+    : payload.role === Role.DONOR && !payload.isAdmin);
+}
+
+async function activePrincipal(db: Prisma.TransactionClient, payload: AuthTokenPayload) {
+  const where = { id: payload.id };
+  if (payload.isAdmin) {
+    const admin = await db.admin.findUnique({
+      where, select: { id: true, role: true, email: true, isActive: true, deletedAt: true },
+    });
+    if (!admin?.isActive || admin.deletedAt) throw invalid();
+    return admin;
+  }
+  const user = await db.user.findUnique({
+    where, select: { id: true, email: true, role: true, deletedAt: true, isEmailVerified: true },
+  });
+  if (!user?.isEmailVerified || user.deletedAt) throw invalid();
+  return user;
+}
+
+async function readSession(db: Prisma.TransactionClient, payload: AuthTokenPayload) {
+  const where = { id: payload.sessionId! };
+  const session = payload.isAdmin
+    ? await db.adminSession.findUnique({ where })
+    : await db.refreshSession.findUnique({ where });
+  if (!session || session.revokedAt || session.expiresAt <= new Date() ||
+      ('adminId' in session ? session.adminId : session.userId) !== payload.id) throw invalid();
+  return session;
+}
+
+export async function checkAccess(payload: AuthTokenPayload, admin: boolean) {
+  if (!matchesScope(payload, admin)) throw invalid();
+  await Promise.all([readSession(prisma, payload), activePrincipal(prisma, payload)]);
+}
+
+function parseRefresh(token: string, admin: boolean) {
+  try {
+    const claims = verifyRefreshToken(token);
+    if (matchesScope(claims, admin)) return claims;
+  } catch {
+    // Treat malformed, expired and unrecognized credentials alike.
+  }
+  throw invalid();
+}
+
+async function revoke(db: Prisma.TransactionClient, claims: AuthTokenPayload, token: string) {
+  const args = {
+    where: { id: claims.sessionId!, tokenHash: fingerprint(token) },
+    data: { revokedAt: new Date(), tokenHash: randomUUID() },
+  };
+  return claims.isAdmin ? db.adminSession.updateMany(args) : db.refreshSession.updateMany(args);
+}
+
+export async function endSession(token: string, admin: boolean) {
+  let claims;
+  try { claims = parseRefresh(token, admin); } catch { return; }
+  await revoke(prisma, claims, token);
+}
+
+export async function rotateSession(token: string, admin: boolean) {
+  const claims = parseRefresh(token, admin);
+  try {
+    return await prisma.$transaction(async tx => {
+      const previous = await readSession(tx, claims);
+      const principal = await activePrincipal(tx, claims);
+      const result = await revoke(tx, claims, token);
+      if (result.count !== 1) throw invalid();
+      return startSession(principal, tx, 'familyId' in previous ? previous.familyId : undefined);
+    });
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    if ((error as { code?: string }).code === 'P2034') throw invalid();
+    throw new AppError('Session store unavailable', 503);
+  }
+}

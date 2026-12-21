@@ -1,7 +1,7 @@
+import { rotateSession, endSession } from '../auth/sessions';
 import type { RequestHandler } from 'express';
 import { env } from '../../config/env';
 import { adminService } from './admin.service';
-import { authService } from '../auth/auth.service';
 import { AppError } from '../../shared/errors/app-error';
 
 const getDurationInMs = (value: string): number => {
@@ -40,7 +40,7 @@ const accessTokenCookieOptions = {
 
 const refreshTokenCookieOptions = {
   ...cookieBaseOptions,
-  maxAge: 7 * 24 * 60 * 60 * 1000,
+  maxAge: getDurationInMs(env.JWT_REFRESH_EXPIRES_IN),
 };
 
 const adminCookieNames = {
@@ -77,7 +77,7 @@ export const refreshAdminToken: RequestHandler = async (req, res, next) => {
     }
 
     const { accessToken, refreshToken: rotatedRefreshToken, role } =
-      await authService.refreshAdminAccessToken(refreshToken);
+      await rotateSession(refreshToken, true);
 
     res.cookie(adminCookieNames.access, accessToken, accessTokenCookieOptions);
     res.cookie(adminCookieNames.refresh, rotatedRefreshToken, refreshTokenCookieOptions);
@@ -93,8 +93,10 @@ export const refreshAdminToken: RequestHandler = async (req, res, next) => {
   }
 };
 
-export const logoutAdmin: RequestHandler = async (_req, res, next) => {
+export const logoutAdmin: RequestHandler = async (req, res, next) => {
   try {
+    const token = req.cookies?.adminRefreshToken;
+    if (token) await endSession(token, true);
     res.clearCookie(adminCookieNames.access, cookieBaseOptions);
     res.clearCookie(adminCookieNames.refresh, cookieBaseOptions);
     res.clearCookie(adminCookieNames.role, cookieBaseOptions);

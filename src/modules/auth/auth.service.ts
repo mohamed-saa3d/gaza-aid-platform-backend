@@ -1,11 +1,11 @@
 import { notSoftDeleted } from '../../shared/utils/soft-delete';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { Role, AdminRole } from '@prisma/client';
+import { Role } from '@prisma/client';
 import { prisma } from '../../shared/database/prisma';
 import { AppError } from '../../shared/errors/app-error';
 import { isPrismaKnownRequestError } from '../../shared/utils/prisma-error';
-import { signRefreshToken, signToken, verifyRefreshToken } from '../../shared/utils/jwt';
+import { startSession } from './sessions';
 import { emailService } from '../../shared/services/email.service';
 import { issue, consume, pending } from './otp';
 import { userSelect } from './auth.constants';
@@ -14,23 +14,6 @@ import type { LoginInput, PendingRegistration, RegisterInput } from './auth.type
 const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 type ResetTarget = { id: string; version: string };
-const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const createRefreshSession = async (userId: string, role: string) => {
-  const sessionId = crypto.randomUUID();
-  const refreshToken = signRefreshToken({ id: userId, role, sessionId });
-
-  await prisma.refreshSession.create({
-    data: {
-      id: sessionId,
-      userId,
-      familyId: crypto.randomUUID(),
-      tokenHash: hashToken(refreshToken),
-      expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
-    },
-  });
-
-  return refreshToken;
-};
 
 export const authService = {
   async register(input: RegisterInput) {
@@ -86,13 +69,7 @@ export const authService = {
       throw new AppError('Invalid email or password', 401);
     }
 
-    const accessToken = signToken({
-      id: user.id,
-      role: user.role,
-      email: user.email,
-    });
-
-    const refreshToken = await createRefreshSession(user.id, user.role);
+    const { accessToken, refreshToken } = await startSession(user);
 
     return {
       accessToken,
@@ -107,138 +84,6 @@ export const authService = {
         updatedAt: user.updatedAt,
       },
     };
-  },
-
-  async refreshUserAccessToken(refreshToken: string) {
-    const payload = verifyRefreshToken(refreshToken);
-
-    if (payload.isAdmin === true || !payload.sessionId) {
-      throw new AppError('Refresh token is invalid or expired', 401);
-    }
-
-    try {
-      const tokenHash = hashToken(refreshToken);
-      const session = await prisma.refreshSession.findFirst({
-        where: {
-          tokenHash,
-        },
-        select: {
-          id: true,
-          familyId: true,
-          userId: true,
-          revokedAt: true,
-          expiresAt: true,
-        },
-      });
-
-      if (
-        !session ||
-        session.id !== payload.sessionId ||
-        session.userId !== payload.id ||
-        session.revokedAt ||
-        session.expiresAt <= new Date()
-      ) {
-        throw new AppError('Refresh token is invalid or expired', 401);
-      }
-
-      const user = await prisma.user.findUnique({
-        where: { id: session.userId },
-        select: { id: true, role: true, deletedAt: true },
-      });
-
-      if (!user || user.deletedAt) {
-        throw new AppError('Refresh token is invalid or user no longer exists', 401);
-      }
-
-      const revoked = await prisma.refreshSession.updateMany({
-        where: {
-          id: session.id,
-          tokenHash,
-        },
-        data: {
-          revokedAt: new Date(),
-          tokenHash: crypto.randomBytes(32).toString('hex'),
-        },
-      });
-
-      if (revoked.count !== 1) {
-        throw new AppError('Refresh token has already been used', 401);
-      }
-
-      const nextSessionId = crypto.randomUUID();
-      const nextRefreshToken = signRefreshToken({
-        id: user.id,
-        role: user.role,
-        sessionId: nextSessionId,
-      });
-
-      await prisma.refreshSession.create({
-        data: {
-          id: nextSessionId,
-          userId: user.id,
-          familyId: session.familyId,
-          tokenHash: hashToken(nextRefreshToken),
-          expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
-        },
-      });
-
-      return {
-        accessToken: signToken({
-          id: user.id,
-          role: user.role,
-        }),
-        refreshToken: nextRefreshToken,
-        role: user.role,
-      };
-    } catch (error) {
-      if (error instanceof AppError) {
-        throw error;
-      }
-
-      throw new AppError('Unable to refresh session. Please log in again.', 401);
-    }
-  },
-
-  async refreshAdminAccessToken(refreshToken: string) {
-    const payload = verifyRefreshToken(refreshToken);
-
-    if (
-      payload.isAdmin !== true ||
-      !payload.sessionId ||
-      (payload.role !== AdminRole.ADMIN)
-    ) {
-      throw new AppError('Refresh token is invalid or expired', 401);
-    }
-
-    const nextSessionId = crypto.randomUUID();
-    const nextRefreshToken = signRefreshToken({
-      id: payload.id,
-      role: payload.role,
-      email: payload.email,
-      isAdmin: true,
-      sessionId: nextSessionId,
-    });
-
-    return {
-      accessToken: signToken({
-        id: payload.id,
-        role: payload.role,
-        email: payload.email,
-        isAdmin: true,
-      }),
-      refreshToken: nextRefreshToken,
-      role: payload.role,
-    };
-  },
-
-  async revokeRefreshToken(refreshToken: string) {
-    await prisma.refreshSession.updateMany({
-      where: { tokenHash: hashToken(refreshToken) },
-      data: {
-        revokedAt: new Date(),
-        tokenHash: crypto.randomBytes(32).toString('hex'),
-      },
-    });
   },
 
   async verifyEmail(address: string, otp: string) {

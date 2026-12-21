@@ -1,3 +1,4 @@
+import { rotateSession, endSession } from '../auth/sessions';
 import type { Request, RequestHandler } from 'express';
 import { env } from '../../config/env';
 import { AppError } from '../../shared/errors/app-error';
@@ -138,22 +139,12 @@ export const forgotPassword: RequestHandler = async (req, res, next) => {
 export const refreshUserToken: RequestHandler = async (req, res, next) => {
   try {
     const refreshTokenValue = req.cookies?.userRefreshToken;
-    console.info('[AUTH REFRESH]', {
-      correlationId: req.headers['x-correlation-id'] || 'n/a',
-      method: req.method,
-      route: req.originalUrl,
-      scope: 'user',
-      cookiePresence: {
-        userRefreshToken: Boolean(req.cookies?.userRefreshToken),
-      },
-    });
-
     if (!refreshTokenValue) {
       throw new AppError('Refresh token is missing', 401);
     }
 
     const { accessToken, refreshToken: rotatedRefreshToken, role } =
-      await authService.refreshUserAccessToken(refreshTokenValue);
+      await rotateSession(refreshTokenValue, false);
 
     res.cookie(userCookieNames.access, accessToken, accessTokenCookieOptions);
     res.cookie(userCookieNames.refresh, rotatedRefreshToken, refreshTokenCookieOptions);
@@ -174,7 +165,7 @@ export const logoutUser: RequestHandler = async (req, res, next) => {
     const refreshToken = req.cookies?.userRefreshToken;
 
     if (refreshToken) {
-      await authService.revokeRefreshToken(refreshToken);
+      await endSession(refreshToken, false);
     }
 
     res.clearCookie('userAccessToken', cookieBaseOptions);
