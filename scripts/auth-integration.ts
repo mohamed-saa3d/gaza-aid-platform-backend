@@ -11,13 +11,19 @@ async function run() {
     /^mongodb:\/\/127\.0\.0\.1:\d+\/gaza_auth_test\?replicaSet=rs0$/,
   );
   assert.match(process.env.REDIS_URL ?? '', /^redis:\/\/127\.0\.0\.1:\d+$/);
+  const offline = process.argv.includes('--without-redis');
+  if (offline) process.env.REDIS_URL = 'redis://127.0.0.1:1';
   process.env.API_PREFIX = '/api/v1';
   process.env.RESEND_API_KEY = 'isolated-test';
   const { app } = await import('../src/app.js');
   const { prisma } = await import('../src/shared/database/prisma.js');
   const { redisClient } = await import('../src/config/redis.config.js');
   const { emailService } = await import('../src/shared/services/email.service.js');
-  if (!redisClient.isReady) await once(redisClient, 'ready');
+  if (offline) {
+    assert.equal(redisClient.isReady, false);
+  } else if (!redisClient.isReady) {
+    await once(redisClient, 'ready');
+  }
   const originalSend = emailService.sendVerificationEmail;
   const mail = new Map<string, string>();
   const capture = async (to: string, otp: string) => {
@@ -203,16 +209,18 @@ async function run() {
     check(response.status, i === 5 ? 429 : 200, 'resend IP quota ' + (i + 1));
   }
   check((await verify(second, '000000', 20)).status, 400, 'separate verification budget');
-  // Simulate the window closing in the disposable Redis database.
-  const bucket = 'rl:write:resend:write:resend:POST:/api/v1/auth:192.0.2.20';
-  const window = await redisClient.ttl(bucket);
-  check(window > 0 && window <= 120, true, 'resend counter has a two-minute window');
-  await redisClient.pExpire(bucket, 0);
-  check(
-    (await request('/auth/resend-otp', { email: second }, '', 20)).status,
-    200,
-    'resend budget recovers after expiry',
-  );
+  if (!offline) {
+    // Simulate the window closing in the disposable Redis database.
+    const bucket = 'rl:write:resend:write:resend:POST:/api/v1/auth:192.0.2.20';
+    const window = await redisClient.ttl(bucket);
+    check(window > 0 && window <= 120, true, 'resend counter has a two-minute window');
+    await redisClient.pExpire(bucket, 0);
+    check(
+      (await request('/auth/resend-otp', { email: second }, '', 20)).status,
+      200,
+      'resend budget recovers after expiry',
+    );
+  }
   const unknown = randomUUID() + '@example.test';
   check(
     (await request('/auth/forgot-password', { email: unknown }, '', 50)).status,
@@ -233,15 +241,13 @@ async function run() {
   const pending = randomUUID() + '@example.test';
   check((await register(pending)).status, 201, 'start resend test');
   const key = keyFor(pending);
-  const raw = await redisClient.get(key);
-  assert(raw);
-  check(raw.includes(password), false, 'pending registration excludes raw password');
-  const ttl = await redisClient.ttl(key);
-  check(ttl > 0 && ttl <= 900, true, 'challenge TTL bounded');
+  const recordBefore = await prisma.otpChallenge.findUniqueOrThrow({ where: { key } });
+  check(recordBefore.payload.includes(password), false, 'pending registration excludes raw password');
+  check(recordBefore.expiresAt.getTime() - recordBefore.sentAt.getTime(), 900000, 'challenge lifetime');
   const first = mail.get(pending)!;
-  const payload = JSON.parse(raw);
-  payload.sent -= 61000;
-  await redisClient.set(key, JSON.stringify(payload), { KEEPTTL: true });
+  await prisma.otpChallenge.update({
+    where: { key }, data: { sentAt: new Date(Date.now() - 61000) },
+  });
   check((await request('/auth/resend-otp', { email: pending }, '', 21)).status, 200, 'resend after cooldown');
   const replacement = mail.get(pending)!;
   if (first !== replacement) check((await verify(pending, first, 22)).status, 400, 'replaced code rejected');
@@ -249,7 +255,7 @@ async function run() {
   check(parallel.map((x) => x.status).sort(), [200, 400], 'exactly one concurrent activation');
   const expiring = randomUUID() + '@example.test';
   await register(expiring);
-  await redisClient.pExpire(keyFor(expiring), 0);
+  await prisma.otpChallenge.update({ where: { key: keyFor(expiring) }, data: { expiresAt: new Date(0) } });
   check((await verify(expiring, mail.get(expiring)!, 25)).status, 400, 'expired code rejected');
   const unavailable = randomUUID() + '@example.test';
   const realFetch = globalThis.fetch;
@@ -260,7 +266,7 @@ async function run() {
         ? realFetch(url, options)
         : Response.json({ error: 'Test provider rejection' }, { status: 403 });
     check((await register(unavailable)).status, 502, 'provider rejection surfaced');
-    check(await redisClient.exists(keyFor(unavailable)), 0, 'failed delivery cleared');
+    check(await prisma.otpChallenge.count({ where: { key: keyFor(unavailable) } }), 0, 'failed delivery cleared');
   } finally {
     globalThis.fetch = realFetch;
     emailService.sendVerificationEmail = capture;
@@ -318,6 +324,14 @@ async function run() {
     401,
     'deleted account login denied',
   );
+  const competing = randomUUID() + '@example.test';
+  const registrations = await Promise.all([register(competing), register(competing)]);
+  check(registrations.map(x => x.status).sort(), [201, 429], 'one request wins simultaneous signup');
+  check((await verify(competing, mail.get(competing)!, 55)).status, 200, 'winning registration verifies');
+  const indexes = await prisma.$runCommandRaw({ listIndexes: 'OtpChallenge' });
+  const cursor = indexes.cursor as { firstBatch: { name: string; expireAfterSeconds?: number }[] };
+  check(cursor.firstBatch.find(index => index.name === 'otp_expiry')?.expireAfterSeconds, 0, 'TTL cleanup enabled');
+  if (offline) check(redisClient.isReady, false, 'Redis unavailable throughout');
   console.log('TOTAL', checks);
   server.close();
   await prisma.$disconnect();

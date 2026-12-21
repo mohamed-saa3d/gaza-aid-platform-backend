@@ -1,61 +1,75 @@
-import { createHmac, randomInt, randomUUID } from 'node:crypto';
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import { env } from '../../config/env';
-import redis, { redisStarted, withRedisTimeout } from '../../config/redis.config';
+import { prisma } from '../../shared/database/prisma';
 import { AppError } from '../../shared/errors/app-error';
 
 type Purpose = 'verify' | 'reset';
-type Challenge<T> = { id: string; proof: string; data: T; attempts: number; sent: number };
-
 const digest = (input: string) =>
   createHmac('sha256', env.JWT_REFRESH_SECRET).update('otp-v2:' + input).digest('hex');
 const key = (purpose: Purpose, email: string) => 'otp:' + purpose + ':' + digest(email);
 const invalid = () => new AppError('Invalid or expired code', 400);
 const unavailable = () => new AppError('Verification temporarily unavailable', 503);
+const busy = () => new AppError('Wait before requesting another code', 429);
+const date = (ms: number) => ({ $date: new Date(ms).toISOString() });
 
-async function execute<T>(operation: () => Promise<T>): Promise<T> {
-  try {
-    if (!redis.isReady) await withRedisTimeout(redisStarted);
-    if (!redis.isReady) throw unavailable();
-    return await withRedisTimeout(operation());
-  } catch {
+async function command(args: Prisma.InputJsonObject) {
+  const result = await prisma.$runCommandRaw(args).catch(() => { throw unavailable(); });
+  if (result.ok !== 1 || result.writeConcernError) throw unavailable();
+  if (Array.isArray(result.writeErrors) && result.writeErrors.length) {
+    if ((result.writeErrors[0] as { code: number }).code === 11000) throw busy();
     throw unavailable();
   }
+  return result;
 }
 
-export async function pending<T>(purpose: Purpose, email: string): Promise<Challenge<T> | null> {
-  const raw = await execute(() => redis.get(key(purpose, email)));
-  return raw ? JSON.parse(raw) : null;
+// Prisma cannot express MongoDB's expireAfterSeconds. Create this index
+// once per process against the dedicated collection, retrying on failure.
+let ready: Promise<void> | undefined;
+async function ensureIndex() {
+  ready ??= command({
+    createIndexes: 'OtpChallenge',
+    indexes: [{ key: { expiresAt: 1 }, name: 'otp_expiry', expireAfterSeconds: 0 }],
+  }).then(() => {}).catch(error => {
+    ready = undefined;
+    throw error;
+  });
+  await ready;
 }
 
-// A resend must replace the exact challenge read by its caller. A failed
-// delivery can only remove its own reservation, never a newer request.
+export async function pending<T>(purpose: Purpose, email: string) {
+  const record = await prisma.otpChallenge.findUnique({ where: { key: key(purpose, email) } })
+    .catch(() => { throw unavailable(); });
+  if (!record || record.expiresAt.getTime() <= Date.now() || record.attempts >= 5) return null;
+  return { id: record.nonce, proof: record.proof, data: JSON.parse(record.payload) as T };
+}
+
 export async function issue<T>(purpose: Purpose, email: string, data: T,
   send: (email: string, code: string) => Promise<void>, previousId?: string) {
+  await ensureIndex();
   const name = key(purpose, email);
   const code = randomInt(100000, 1000000).toString();
-  const id = randomUUID();
-  const value: Challenge<T> = {
-    id, data, proof: digest([name, id, code].join(':')), attempts: 0, sent: Date.now(),
-  };
-  const reserved = await execute(() => redis.eval(`
-    local raw = redis.call('GET', KEYS[1])
-    if raw then
-      local prior = cjson.decode(raw)
-      if prior.sent + 60000 > tonumber(ARGV[1]) then return 0 end
-      if ARGV[2] ~= '' and prior.id ~= ARGV[2] then return 0 end
-    elseif ARGV[2] ~= '' then return 0 end
-    redis.call('SET', KEYS[1], ARGV[3], 'EX', 900)
-    return 1
-  `, { keys: [name], arguments: [String(value.sent), previousId ?? '', JSON.stringify(value)] }));
-  if (reserved !== 1) throw new AppError('Wait before requesting another code', 429);
+  const nonce = randomUUID();
+  const now = Date.now();
+  // A unique _id makes competing upserts fail closed. A resend can
+  // replace only the exact unexpired challenge its caller just read.
+  const result = await command({
+    update: 'OtpChallenge',
+    updates: [{
+      q: { _id: name, sentAt: { $lte: date(now - 60_000) },
+        ...(previousId ? { nonce: previousId, expiresAt: { $gt: date(now) }, attempts: { $lt: 5 } } : {}) },
+      u: { $set: {
+        nonce, proof: digest([name, nonce, code].join(':')), payload: JSON.stringify(data),
+        attempts: 0, sentAt: date(now), expiresAt: date(now + 900_000),
+      } },
+      upsert: !previousId,
+    }],
+  });
+  if (result.n !== 1) throw busy();
   try {
     await send(email, code);
   } catch (error) {
-    await execute(() => redis.eval(`
-      local raw = redis.call('GET', KEYS[1])
-      if raw and cjson.decode(raw).id == ARGV[1] then redis.call('DEL', KEYS[1]) end
-      return 1
-    `, { keys: [name], arguments: [id] }));
+    await command({ delete: 'OtpChallenge', deletes: [{ q: { _id: name, nonce }, limit: 1 }] });
     throw error;
   }
 }
@@ -65,24 +79,18 @@ export async function consume<T>(purpose: Purpose, email: string, code: string):
   const challenge = await pending<T>(purpose, email);
   if (!challenge) throw invalid();
   const proof = digest([name, challenge.id, code].join(':'));
-  const result = await execute(() => redis.eval(`
-    local raw = redis.call('GET', KEYS[1])
-    if not raw then return 0 end
-    local current = cjson.decode(raw)
-    if current.id ~= ARGV[1] then return 0 end
-    if current.proof == ARGV[2] then
-      redis.call('DEL', KEYS[1])
-      return 1
-    end
-    current.attempts = current.attempts + 1
-    if current.attempts >= 5 then
-      redis.call('DEL', KEYS[1])
-      return -1
-    end
-    redis.call('SET', KEYS[1], cjson.encode(current), 'KEEPTTL')
-    return 0
-  `, { keys: [name], arguments: [challenge.id, proof] }));
-  if (result === -1) throw new AppError('Request a new code', 429);
-  if (result !== 1) throw invalid();
-  return challenge.data;
+  const valid = timingSafeEqual(Buffer.from(challenge.proof), Buffer.from(proof));
+  // Check time and attempt count again at the atomic write. TTL cleanup
+  // may be delayed and two requests may have read the same challenge.
+  const result = await command({
+    findAndModify: 'OtpChallenge',
+    query: { _id: name, nonce: challenge.id, attempts: { $lt: 5 }, expiresAt: { $gt: date(Date.now()) } },
+    fields: { attempts: 1 },
+    ...(valid ? { remove: true } : { update: { $inc: { attempts: 1 } }, new: true }),
+  });
+  const updated = result.value as { attempts: number } | null;
+  if (!updated) throw invalid();
+  if (valid) return challenge.data;
+  if (updated.attempts >= 5) throw new AppError('Request a new code', 429);
+  throw invalid();
 }

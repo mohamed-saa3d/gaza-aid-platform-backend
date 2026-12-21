@@ -39,3 +39,14 @@ model AdminSession {
 
   @@index([adminId, revokedAt])
 }
+
+// TTL is managed by MongoDB. The API checks expiresAt on every read and write.
+model OtpChallenge {
+  key       String   @id @map("_id")
+  nonce     String
+  proof     String
+  payload   String
+  attempts  Int
+  sentAt    DateTime
+  expiresAt DateTime
+}
