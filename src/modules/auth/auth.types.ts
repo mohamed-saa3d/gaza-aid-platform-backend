@@ -10,11 +10,6 @@ export type LoginInput = {
   password: string;
 };
 
-export type PendingRegistration = {
-  name: string;
-  email: string;
-  password: string;
-  image?: string;
-  otpHash: string;
-  createdAt: number;
-};
+export type PendingRegistration =
+  | { name: string; passwordHash: string; image?: string }
+  | { existingId: string };

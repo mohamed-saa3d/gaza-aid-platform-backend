@@ -6,7 +6,7 @@ import { AppError } from '../../shared/errors/app-error';
 import { isPrismaKnownRequestError } from '../../shared/utils/prisma-error';
 import { signRefreshToken, signToken, verifyRefreshToken } from '../../shared/utils/jwt';
 import { emailService } from '../../shared/services/email.service';
-import redisClient, { isRedisReady } from '../../config/redis.config';
+import { issue, consume, pending } from './otp';
 import { userSelect } from './auth.constants';
 import type { LoginInput, PendingRegistration, RegisterInput } from './auth.types';
 
@@ -14,9 +14,6 @@ const hashToken = (token: string) => crypto.createHash('sha256').update(token).d
 const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const REGISTRATION_TTL_SECONDS = 15 * 60;
-const registrationKey = (email: string): string => `reg:${normalizeEmail(email)}`;
-
 const createRefreshSession = async (userId: string, role: string) => {
   const sessionId = crypto.randomUUID();
   const refreshToken = signRefreshToken({ id: userId, role, sessionId });
@@ -46,128 +43,26 @@ export const authService = {
       throw new AppError('A user with this email already exists', 409);
     }
 
-    const otp = generateOTP();
-    const otpHash = hashToken(otp);
-    const pendingRegistration: PendingRegistration = {
+    await issue<PendingRegistration>('verify', email, {
       name: input.name.trim(),
-      email,
-      password: input.password,
+      passwordHash: await bcrypt.hash(input.password, 12),
       image: input.image,
-      otpHash,
-      createdAt: Date.now(),
-    };
-
-    try {
-      if (!isRedisReady()) {
-        throw new AppError('Registration service is temporarily unavailable', 503);
-      }
-
-      await redisClient.setEx(
-        registrationKey(email),
-        REGISTRATION_TTL_SECONDS,
-        JSON.stringify(pendingRegistration),
-      );
-
-      try {
-        await emailService.sendVerificationEmail(email, otp);
-        console.info('[Auth] Verification email delivery completed', { email });
-      } catch (error) {
-        await redisClient.del(registrationKey(email));
-        console.error('[Auth] Verification email delivery failed', {
-          email,
-          error: error instanceof Error ? error.message : 'unknown',
-        });
-        throw new AppError('Unable to send verification email. Please try again later.', 502);
-      }
-
-      return {
-        message: 'تم إرسال رمز التحقق، يرجى تأكيد البريد لإنشاء الحساب',
-        redirectTo: '/verify-otp',
-      };
-    } catch (error) {
-      throw error;
-    }
+    }, emailService.sendVerificationEmail);
+    return { message: 'Check your inbox to verify your email', redirectTo: '/verify-otp' };
   },
 
-  async resendVerificationOtp(email: string) {
-    const normalizedEmail = normalizeEmail(email);
-    const pendingKey = registrationKey(normalizedEmail);
-
-    if (isRedisReady()) {
-      const pendingValue = await redisClient.get(pendingKey);
-
-      if (pendingValue) {
-        const pending = JSON.parse(pendingValue) as PendingRegistration;
-        if (pending.createdAt > Date.now() - 60 * 1000) {
-          throw new AppError('يرجى الانتظار دقيقة واحدة قبل طلب رمز جديد', 429);
-        }
-
-        const otp = generateOTP();
-        const updatedPending: PendingRegistration = {
-          ...pending,
-          otpHash: hashToken(otp),
-          createdAt: Date.now(),
-        };
-
-        await redisClient.setEx(
-          pendingKey,
-          REGISTRATION_TTL_SECONDS,
-          JSON.stringify(updatedPending),
-        );
-        await emailService.sendVerificationEmail(normalizedEmail, otp);
-
-        return {
-          message: 'OTP sent successfully to your email',
-          redirectTo: '/verify-otp',
-        };
+  async resendVerificationOtp(address: string) {
+    const email = normalizeEmail(address);
+    const previous = await pending<PendingRegistration>('verify', email);
+    if (previous) {
+      await issue('verify', email, previous.data, emailService.sendVerificationEmail, previous.id);
+    } else {
+      const user = await prisma.user.findUnique({ where: { email } });
+      if (user && !user.deletedAt && !user.isEmailVerified) {
+        await issue('verify', email, { existingId: user.id }, emailService.sendVerificationEmail);
       }
     }
-
-    const user = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      select: { id: true, isEmailVerified: true },
-    });
-
-    if (!user || user.isEmailVerified) {
-      return {
-        message: 'If the account exists and needs verification, a new OTP was sent',
-        redirectTo: '/verify-otp',
-      };
-    }
-
-    const cooldownSince = new Date(Date.now() - 60 * 1000);
-    const recentToken = await prisma.authToken.findFirst({
-      where: {
-        userId: user.id,
-        type: 'EMAIL_VERIFICATION',
-        createdAt: { gt: cooldownSince },
-      },
-      select: { id: true },
-    });
-
-    if (recentToken) {
-      throw new AppError('يرجى الانتظار دقيقة واحدة قبل طلب رمز جديد', 429);
-    }
-
-    const otp = generateOTP();
-    const otpHash = hashToken(otp);
-    const verificationExpires = new Date(Date.now() + 15 * 60 * 1000);
-
-    await prisma.authToken.create({
-      data: {
-        token: otpHash,
-        type: 'EMAIL_VERIFICATION',
-        expiresAt: verificationExpires,
-        user: { connect: { id: user.id } },
-      },
-    });
-
-    await emailService.sendVerificationEmail(normalizedEmail, otp);
-
-    return {
-      message: 'OTP sent successfully to your email',
-      redirectTo: '/verify-otp',
-    };
+    return { message: 'If verification is pending, check your inbox', redirectTo: '/verify-otp' };
   },
 
   async login(input: LoginInput) {
@@ -345,96 +240,33 @@ export const authService = {
     });
   },
 
-  async verifyEmail(email: string, otp: string) {
-    const normalizedEmail = normalizeEmail(email);
-
-    if (isRedisReady()) {
-      const pendingKey = registrationKey(normalizedEmail);
-      const pendingValue = await redisClient.get(pendingKey);
-
-      if (pendingValue) {
-        const pending = JSON.parse(pendingValue) as PendingRegistration;
-
-        if (pending.createdAt <= Date.now() - REGISTRATION_TTL_SECONDS * 1000) {
-          await redisClient.del(pendingKey);
-          throw new AppError('Invalid or expired email verification token', 400);
-        }
-
-        if (hashToken(otp) !== pending.otpHash) {
-          throw new AppError('Invalid or expired email verification token', 400);
-        }
-
-        try {
-          const passwordHash = await bcrypt.hash(pending.password, 12);
-          const createdUser = await prisma.user.create({
-            data: {
-              name: pending.name,
-              email: pending.email,
-              password: passwordHash,
-              avatar: pending.image,
-              role: Role.DONOR,
-              isEmailVerified: true,
-            },
-            select: userSelect,
-          });
-
-          await redisClient.del(pendingKey);
-          return createdUser;
-        } catch (error) {
-          if (isPrismaKnownRequestError(error, 'P2002')) {
-            throw new AppError('A user with this email already exists', 409);
-          }
-
-          throw error;
-        }
+  async verifyEmail(address: string, otp: string) {
+    const email = normalizeEmail(address);
+    const data = await consume<PendingRegistration>('verify', email, otp);
+    if ('existingId' in data) {
+      const user = await prisma.user.findUnique({ where: { email } });
+      if (!user || user.id !== data.existingId || user.deletedAt || user.isEmailVerified) {
+        throw new AppError('Invalid or expired code', 400);
       }
+      return prisma.user.update({
+        where: { id: user.id, email, isEmailVerified: false },
+        data: { isEmailVerified: true }, select: userSelect,
+      });
     }
-
-    const user = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      select: { id: true },
-    });
-
-    if (!user) {
-      throw new AppError('User was not found', 404);
-    }
-
-    const tokenHash = hashToken(otp);
-    const authToken = await prisma.authToken.findFirst({
-      where: { 
-        token: tokenHash,
-        userId: user.id,
-        type: 'EMAIL_VERIFICATION'
-      },
-      select: {
-        id: true,
-        userId: true,
-        type: true,
-        expiresAt: true,
-      },
-    });
-
-    if (
-      !authToken ||
-      authToken.expiresAt <= new Date()
-    ) {
-      throw new AppError('Invalid or expired email verification token', 400);
-    }
-
-    const [updatedUser] = await prisma.$transaction([
-      prisma.user.update({
-        where: { id: authToken.userId },
-        data: { isEmailVerified: true },
+    try {
+      return await prisma.user.create({
+        data: {
+          name: data.name, email, password: data.passwordHash, avatar: data.image,
+          role: Role.DONOR, isEmailVerified: true,
+        },
         select: userSelect,
-      }),
-      prisma.authToken.delete({ where: { id: authToken.id } }),
-      prisma.refreshSession.updateMany({
-        where: { userId: authToken.userId },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
-
-    return updatedUser;
+      });
+    } catch (error) {
+      if (isPrismaKnownRequestError(error, 'P2002')) {
+        throw new AppError('A user with this email already exists', 409);
+      }
+      throw error;
+    }
   },
 
   async forgotPassword(email: string) {
