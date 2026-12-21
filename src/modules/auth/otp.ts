@@ -1,6 +1,6 @@
 import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import { env } from '../../config/env';
-import redis, { withRedisTimeout } from '../../config/redis.config';
+import redis, { redisStarted, withRedisTimeout } from '../../config/redis.config';
 import { AppError } from '../../shared/errors/app-error';
 
 type Purpose = 'verify' | 'reset';
@@ -13,8 +13,9 @@ const invalid = () => new AppError('Invalid or expired code', 400);
 const unavailable = () => new AppError('Verification temporarily unavailable', 503);
 
 async function execute<T>(operation: () => Promise<T>): Promise<T> {
-  if (!redis.isReady) throw unavailable();
   try {
+    if (!redis.isReady) await withRedisTimeout(redisStarted);
+    if (!redis.isReady) throw unavailable();
     return await withRedisTimeout(operation());
   } catch {
     throw unavailable();

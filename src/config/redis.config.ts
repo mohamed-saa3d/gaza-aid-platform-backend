@@ -13,6 +13,11 @@ export const redisClient = createClient({
   },
 });
 
+// One subscription for all consumers waiting on the first connection.
+export const redisStarted = new Promise<void>(resolve => {
+  redisClient.once('ready', () => resolve());
+});
+
 export const isRedisReady = (): boolean => redisClient.isReady;
 
 export const withRedisTimeout = async <T>(operation: Promise<T>): Promise<T> => {

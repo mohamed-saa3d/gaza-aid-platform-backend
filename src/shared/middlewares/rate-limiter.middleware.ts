@@ -8,7 +8,7 @@ import rateLimit, {
 } from 'express-rate-limit';
 import { env } from '../../config/env';
 import { RedisStore } from 'rate-limit-redis';
-import redisClient from '../../config/redis.config';
+import redisClient, { redisStarted } from '../../config/redis.config';
 import logger from '../utils/logger';
 
 class ResilientRedisStore implements Store {
@@ -43,7 +43,7 @@ class ResilientRedisStore implements Store {
 
     if (!redisClient.isReady) {
       // Wait for Redis to be ready before initializing the Redis-backed store.
-      redisClient.once('ready', () => {
+      void redisStarted.then(() => {
         void Promise.resolve(this.redisStore.init?.(options)).catch((error: unknown) => {
           logger.warn('[RateLimiter] Redis store delayed init failed', error);
         });
