@@ -1,34 +1,34 @@
 import { env } from '../../config/env';
-import {
-  renderVerificationHtml,
-  renderPasswordResetHtml,
-} from './email/email.templates';
-import { emailQueue, emailQueueEvents } from '../../queues/email.queue';
+import { AppError } from '../errors/app-error';
+import { renderVerificationHtml, renderPasswordResetHtml } from './email/email.templates';
 
-const EMAIL_DELIVERY_TIMEOUT_MS = 15000;
+// OTP mail is time-sensitive. Avoid queue retention and a dependency on a
+// long-running worker in the serverless API. Acceptance is not inbox delivery.
+async function send(to: string, subject: string, html: string) {
+  if (!env.RESEND_API_KEY) throw new AppError('Email service unavailable', 503);
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, html }),
+    });
+    const result = await response.json() as { id?: string };
+    if (!response.ok || !result.id) {
+      console.warn('[OTP] Mail provider declined the request', { status: response.status });
+      throw new Error('Delivery failed');
+    }
+  } catch {
+    throw new AppError('Unable to send verification email. Please try again later.', 502);
+  }
+}
 
 export const emailService = {
-  async sendVerificationEmail(to: string, otp: string) {
-    const message = {
-      from: env.EMAIL_FROM,
-      to,
-      subject: 'Your Qaza verification OTP',
-      html: renderVerificationHtml(otp),
-    };
-
-    const job = await emailQueue.add('verification', message);
-    await job.waitUntilFinished(emailQueueEvents, EMAIL_DELIVERY_TIMEOUT_MS);
-  },
-
-  async sendPasswordResetEmail(to: string, otp: string) {
-    const message = {
-      from: env.EMAIL_FROM,
-      to,
-      subject: 'Your Qaza password reset OTP',
-      html: renderPasswordResetHtml(otp),
-    };
-
-    const job = await emailQueue.add('password-reset', message);
-    await job.waitUntilFinished(emailQueueEvents, EMAIL_DELIVERY_TIMEOUT_MS);
-  },
+  sendVerificationEmail: (to: string, otp: string) =>
+    send(to, 'Gaza Aid | Verify your email', renderVerificationHtml(otp)),
+  sendPasswordResetEmail: (to: string, otp: string) =>
+    send(to, 'Gaza Aid | Password reset', renderPasswordResetHtml(otp)),
 };
