@@ -1,3 +1,4 @@
+import { mountRegistrationPreview } from './registration-preview';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Request } from 'express';
@@ -33,6 +34,12 @@ const allowedOrigins = env.ALLOWED_ORIGINS.length > 0
 
 app.set('trust proxy', 1);
 app.use(helmet());
+if (process.env.VERCEL_ENV === 'preview' &&
+    process.env.VERCEL_GIT_COMMIT_REF === 'v2/backend-improvements' &&
+    process.env.VERCEL_URL) {
+  allowedOrigins.push('https://' + process.env.VERCEL_URL);
+  mountRegistrationPreview(app, env.API_PREFIX);
+}
 const browserCors = cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.includes(origin)) {
