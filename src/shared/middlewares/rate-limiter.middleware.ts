@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import rateLimit, {
   ipKeyGenerator,
   MemoryStore,
@@ -106,6 +107,7 @@ const createLimiter = ({
   max,
   message,
   useRedis = true,
+  account = false,
   kind = 'write',
 }: {
   group: string;
@@ -113,6 +115,7 @@ const createLimiter = ({
   max: number;
   message: string;
   useRedis?: boolean;
+  account?: boolean;
   /**
    * `read` buckets every safe (GET/HEAD/OPTIONS) request from one client IP,
    * `write` buckets only state-changing methods. Splitting the two is the whole
@@ -134,6 +137,10 @@ const createLimiter = ({
       return kind === 'read' ? !isRead : isRead;
     },
     keyGenerator: (request) => {
+      if (account && typeof request.body?.email === 'string') {
+        const address = request.body.email.trim().toLowerCase();
+        return 'account:' + createHmac('sha256', env.JWT_SECRET).update(address).digest('hex');
+      }
       const clientIp = ipKeyGenerator(request.ip ?? 'unknown');
       const routeGroup = `${request.method}:${request.baseUrl || '/'}`;
 
@@ -208,11 +215,23 @@ export const registerLimiter = createLimiter({
   message: 'Too many registration attempts, please try again later.',
 });
 
-export const otpLimiter = createLimiter({
-  group: 'otp',
+const otpLimiter = (group: string) => createLimiter({
+  group,
   windowMs: 2 * 60 * 1000,
   max: 5,
   message: 'Too many OTP attempts, please try again later.',
+});
+
+export const verificationLimiter = otpLimiter('verify');
+export const resendLimiter = otpLimiter('resend');
+export const recoveryLimiter = otpLimiter('forgot');
+export const resetLimiter = otpLimiter('reset');
+export const loginAccountLimiter = createLimiter({
+  group: 'login-account',
+  max: 10,
+  windowMs: 3 * 60 * 1000,
+  account: true,
+  message: 'Too many attempts. Try again later.',
 });
 
 export const generalAuthLimiter = createLimiter({

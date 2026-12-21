@@ -4,7 +4,11 @@ import { validateRequest } from '../../shared/middlewares/validate.middleware';
 import {
   generalAuthLimiter,
   loginLimiter,
-  otpLimiter,
+  verificationLimiter,
+  resendLimiter,
+  recoveryLimiter,
+  resetLimiter,
+  loginAccountLimiter,
   registerLimiter,
 } from '../../shared/middlewares/rate-limiter.middleware';
 import {
@@ -32,11 +36,11 @@ import {
 export const authRoutes = Router();
 
 authRoutes.post('/register', registerLimiter, validateRequest(registerSchema), register);
-authRoutes.post('/login', loginLimiter, validateRequest(loginSchema), login);
+authRoutes.post('/login', loginLimiter, validateRequest(loginSchema), loginAccountLimiter, login);
 authRoutes.post('/user/refresh', generalAuthLimiter, validateRequest(refreshTokenSchema), refreshUserToken);
 authRoutes.post('/user/logout', generalAuthLimiter, logoutUser);
-authRoutes.post('/verify-email', otpLimiter, validateRequest(verifyEmailSchema), verifyEmail);
-authRoutes.post('/resend-otp', otpLimiter, validateRequest(resendOtpSchema), resendOtp);
-authRoutes.post('/forgot-password', otpLimiter, validateRequest(forgotPasswordSchema), forgotPassword);
-authRoutes.post('/reset-password', otpLimiter, validateRequest(resetPasswordSchema), resetPassword);
+authRoutes.post('/verify-email', verificationLimiter, validateRequest(verifyEmailSchema), verifyEmail);
+authRoutes.post('/resend-otp', resendLimiter, validateRequest(resendOtpSchema), resendOtp);
+authRoutes.post('/forgot-password', recoveryLimiter, validateRequest(forgotPasswordSchema), forgotPassword);
+authRoutes.post('/reset-password', resetLimiter, validateRequest(resetPasswordSchema), resetPassword);
 authRoutes.post('/change-password', requireAuth, generalAuthLimiter, validateRequest(changePasswordSchema), changePassword);
