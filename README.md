@@ -1,63 +1,46 @@
-# Qaza Platform - Backend API
+# Gaza Aid Platform · Backend
 
-## Overview
-The core backend service for the Qaza charity donation platform. This RESTful API is built utilizing a robust Node.js and Express architecture, strongly typed with TypeScript, and uses Prisma ORM for reliable MongoDB database interactions. 
+A bilingual aid platform for browsing relief projects, following updates and managing a personal account. This portfolio project explores the work behind a reliable sign-up and recovery experience, from email delivery to session management.
 
-## Technology Stack
-* Runtime: Node.js
-* Framework: Express.js
-* Language: TypeScript
-* ORM: Prisma
-* Database: MongoDB (Atlas)
-* Authentication: JWT (JSON Web Tokens)
-* Email Service: Nodemailer
+**[V1 → V2 case study and engineering log](docs/V2.md)** · [Original implementation](https://github.com/mohamed-saa3d/gaza-aid-platform-backend/tree/176fac7c157404b348852977a2e2050f1b9747bc) · [Compare code](https://github.com/mohamed-saa3d/gaza-aid-platform-backend/compare/176fac7c157404b348852977a2e2050f1b9747bc...v2/backend-improvements)
 
-## Project Structure
-```text
-/
-├── prisma/             # Prisma schema and database migrations
-├── src/
-│   ├── controllers/    # Request handlers and business logic routing
-│   ├── middlewares/    # Custom Express middlewares (Auth, Validation, Rate Limiting)
-│   ├── routes/         # Express route definitions
-│   ├── services/       # Core business logic and database interactions
-│   ├── utils/          # Helper functions and utilities
-│   └── index.ts        # Application entry point and server setup
-├── .env.example        # Environment variables template
-└── tsconfig.json       # TypeScript configuration
-----
+## What changed
+
+The first improvement asks caches to keep health checks fresh. The V2 review also mapped **67 operations across 14 modules** and identified 15 gaps between the routes and published API descriptions after aligning prefixes. Account verification is the next milestone. The [measurement notes](docs/V2.md#scorecard) distinguish current results from planned work.
+
+**Demo scope.** Checkout links and wallet records illustrate donation journeys. No real money is collected or disbursed. Use synthetic data and an isolated database for demonstrations. Live financial processing is outside this portfolio iteration.
+
+## How it works
+
+| Area | Implementation |
+| --- | --- |
+| HTTP | [Express application](src/app.ts) with TypeScript, Zod and public Arabic / English content |
+| Domains | [Feature modules](src/modules) group routes, controllers, validation and services |
+| Storage | [Prisma schemas](prisma/schema) for MongoDB with replica set support for transactions |
+| Background work | Redis, BullMQ and a [worker](src/workers/index.ts) for Resend email delivery |
+| Deployment | [Node server](src/server.ts) or [Vercel entry point](api/index.ts) with a separately hosted worker |
+
+## Review locally
+
+Node.js 22 and npm 10. The read-only inventory needs only Node.js and Git.
+
+```sh
+node scripts/api-inventory.mjs
 ```
 
-Core API Contracts & Integration Notes
-Authentication Flow: The system uses a JWT-based access mechanism. The client must pass the accessToken via the Authorization: Bearer <token> header. Refresh tokens are handled via HttpOnly cookies.
+For application development, copy [the environment template](.env.example) to a private `.env` and configure a disposable MongoDB replica set, Redis, independent signing secrets, a test administrator and an allowed browser origin. Use a configured sender for email tests and Cloudinary for image uploads. Keep credentials out of commits.
 
-OTP Verification: The endpoint POST /auth/verify-email strictly requires a payload containing both { email, otp }.
-
-File Uploads: Image uploads must be transmitted as multipart/form-data with the specific field key image (Max file size: 5MB).
-
-Withdrawal Requests: The endpoint POST /wallets/me/withdraw strictly requires a payload of { amount }.
-
-Environment Setup
-Create a .env file in the root directory and configure the following variables:
-
-مقتطف الرمز
-PORT=5000
-DATABASE_URL="mongodb+srv://<username>:<password>@cluster.mongodb.net/qaza"
-JWT_SECRET="your_secure_jwt_secret"
-SMTP_HOST="your_smtp_host"
-SMTP_PORT="your_smtp_port"
-SMTP_USER="your_smtp_user"
-SMTP_PASS="your_smtp_password"
-Installation & Execution
-Bash
-# Install dependencies
-npm install
-
-# Generate Prisma Client
-npx prisma generate
-
-# Run database push (if schema changed)
-npx prisma db push
-
-# Start development server
+```sh
+npm ci
+npm run build
 npm run dev
+```
+
+The local server starts workers and provisions the configured administrator. Use a separate development database. The development API reference is at `/api-docs` and the default route prefix is `/api/v1`. Check the [contract differences](docs/V2.md#api-contract) before integrating a client. The [exported Swagger file](swagger.json) can be regenerated with `npm run swagger:export` after updating the source annotations.
+
+### Integration notes
+
+- User and admin sessions have separate HttpOnly cookies. Protected requests also support bearer access tokens.
+- Email verification takes `email` and a six-digit `otp`. Receiving the initial registration response alone does not establish an account.
+- Image uploads use multipart form data with `image` for projects and news or `avatar` for a profile. Hosting limits can be lower than the application limit.
+- The demonstration withdrawal request accepts an integer `amount` in minor units.
