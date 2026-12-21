@@ -6,7 +6,7 @@ A bilingual aid platform for browsing relief projects, following updates and man
 
 ## What changed
 
-V2 rejected **7 of 7** stale or disabled session cases, up from **1 of 7** in V1. A local comparison of **48,000 authenticated reads** shows the cost of checking sessions and the effect of a second process. See the [scorecard](docs/V2.md#scorecard), [per-trial data](docs/v2-results.json) and [test runner](scripts/profile-load.mjs). Real inbox delivery is still unmeasured.
+V2 rejected **7 of 7** stale or disabled session cases, up from **1 of 7** in V1. A local comparison of **48,000 authenticated reads** shows the cost of checking sessions and the effect of a second process. See the [scorecard](docs/V2.md#scorecard), [per-trial data](docs/v2-results.json) and [test runner](scripts/profile-load.mjs). The first live email delivery attempt failed at provider authentication. See the [delivery follow-up](docs/V2.md#otp-storage-and-live-delivery-follow-up--21-december-2026).
 
 
 **Demo scope.** Checkout links and wallet records illustrate donation journeys. No real money is collected or disbursed. Use synthetic data and an isolated database for demonstrations. Live financial processing is outside this portfolio iteration.
