@@ -72,7 +72,7 @@ export const authService = {
       where: { email },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new AppError('Invalid email or password', 401);
     }
 
@@ -309,10 +309,10 @@ export const authService = {
   async changePassword(userId: string, oldPassword: string, newPassword: string) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { password: true },
+      select: { password: true, deletedAt: true },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new AppError('User was not found', 404);
     }
 
@@ -322,19 +322,6 @@ export const authService = {
       throw new AppError('Old password is incorrect', 401);
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, 12);
-    const [updatedUser] = await prisma.$transaction([
-      prisma.user.update({
-        where: { id: userId },
-        data: { password: passwordHash },
-        select: userSelect,
-      }),
-      prisma.refreshSession.updateMany({
-        where: { userId },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
-
-    return updatedUser;
+    return this.replacePassword(userId, user.password, newPassword);
   },
 };

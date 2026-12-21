@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';
+import { authService } from '../auth/auth.service';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../shared/database/prisma';
 import { AppError } from '../../shared/errors/app-error';
@@ -64,51 +64,18 @@ export const usersService = {
   },
 
   async changePassword(input: ChangePasswordInput) {
-    const user = await prisma.user.findUnique({
-      where: { id: input.userId },
-      select: { password: true, deletedAt: true },
-    });
-
-    if (!user || user.deletedAt) {
-      throw new AppError('User was not found', 404);
-    }
-
-    const isPasswordValid = await bcrypt.compare(input.oldPassword, user.password);
-
-    if (!isPasswordValid) {
-      throw new AppError('Old password is incorrect', 401);
-    }
-
-    const passwordHash = await bcrypt.hash(input.newPassword, 12);
-
-    const updateResult = await prisma.user.updateMany({
-      where: { id: input.userId, ...notSoftDeleted },
-      data: { password: passwordHash },
-    });
-
-    if (updateResult.count === 0) {
-      throw new AppError('User was not found', 404);
-    }
-
-    return prisma.user.findUnique({
-      where: { id: input.userId },
-      select: userSelect,
-    });
+    return authService.changePassword(input.userId, input.oldPassword, input.newPassword);
   },
 
   async softDeleteAccount(userId: string) {
-    const updateResult = await prisma.user.updateMany({
-      where: { id: userId, ...notSoftDeleted },
-      data: { deletedAt: new Date() },
-    });
-
-    if (updateResult.count === 0) {
-      throw new AppError('User was not found', 404);
-    }
-
-    return prisma.user.findUnique({
-      where: { id: userId },
-      select: userSelect,
+    return prisma.$transaction(async tx => {
+      const result = await tx.user.updateMany({
+        where: { id: userId, ...notSoftDeleted },
+        data: { deletedAt: new Date() },
+      });
+      if (!result.count) throw new AppError('User was not found', 404);
+      await tx.refreshSession.updateMany({ where: { userId }, data: { revokedAt: new Date() } });
+      return tx.user.findUnique({ where: { id: userId }, select: userSelect });
     });
   },
 
