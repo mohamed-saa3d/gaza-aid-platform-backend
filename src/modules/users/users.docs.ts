@@ -27,28 +27,28 @@
  *       400: { description: Invalid profile data }
  *       401: { description: Authentication is required }
  *       404: { description: User was not found }
- * /api/users/change-password:
+ * /api/v1/users/change-password:
  *   post:
  *     tags: [Users]
  *     summary: Change the authenticated user password
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }]
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           example: { oldPassword: OldPass123, newPassword: NewPass123 }
  *     responses:
- *       200: { description: Password changed successfully }
+ *       200: { description: Password changed and all sessions revoked }
  *       400: { description: Password validation failed }
  *       401: { description: Authentication failed or old password is incorrect }
  *       404: { description: User was not found }
- * /api/users/account:
+ * /api/v1/users/account:
  *   delete:
  *     tags: [Users]
  *     summary: Soft-delete the authenticated account
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }]
  *     responses:
- *       200: { description: User account soft deleted successfully }
+ *       200: { description: User account soft deleted and all sessions revoked }
  *       401: { description: Authentication is required }
  *       404: { description: User was not found }
  * /api/users/admin/all:

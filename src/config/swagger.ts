@@ -16,6 +16,11 @@ export const swaggerSpec = swaggerJsdoc({
           bearerFormat: 'JWT',
           description: 'JWT access token supplied in the Authorization header as Bearer <token>.',
         },
+        adminRefreshCookie: {
+          type: 'apiKey',
+          in: 'cookie',
+          name: 'adminRefreshToken',
+        },
         cookieAuth: {
           type: 'apiKey',
           in: 'cookie',

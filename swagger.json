@@ -13,6 +13,11 @@
         "bearerFormat": "JWT",
         "description": "JWT access token supplied in the Authorization header as Bearer <token>."
       },
+      "adminRefreshCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "adminRefreshToken"
+      },
       "cookieAuth": {
         "type": "apiKey",
         "in": "cookie",
@@ -573,7 +578,7 @@
         }
       }
     },
-    "/api/users/change-password": {
+    "/api/v1/users/change-password": {
       "post": {
         "tags": [
           "Users"
@@ -581,7 +586,7 @@
         "summary": "Change the authenticated user password",
         "security": [
           {
-            "BearerAuth": []
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -597,7 +602,7 @@
         },
         "responses": {
           "200": {
-            "description": "Password changed successfully"
+            "description": "Password changed and all sessions revoked"
           },
           "400": {
             "description": "Password validation failed"
@@ -611,7 +616,7 @@
         }
       }
     },
-    "/api/users/account": {
+    "/api/v1/users/account": {
       "delete": {
         "tags": [
           "Users"
@@ -619,12 +624,12 @@
         "summary": "Soft-delete the authenticated account",
         "security": [
           {
-            "BearerAuth": []
+            "bearerAuth": []
           }
         ],
         "responses": {
           "200": {
-            "description": "User account soft deleted successfully"
+            "description": "User account soft deleted and all sessions revoked"
           },
           "401": {
             "description": "Authentication is required"
@@ -2018,12 +2023,12 @@
         }
       }
     },
-    "/api/auth/register": {
+    "/api/v1/auth/register": {
       "post": {
         "tags": [
           "Auth"
         ],
-        "summary": "Register a new donor account",
+        "summary": "Request a verification code for a new donor",
         "requestBody": {
           "required": true,
           "content": {
@@ -2062,7 +2067,7 @@
         },
         "responses": {
           "201": {
-            "description": "Registration initiated successfully",
+            "description": "Mail accepted by provider. Verify the code within 15 minutes to create the account.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2076,11 +2081,20 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "description": "Registration limit or 60-second email cooldown reached"
+          },
+          "502": {
+            "description": "Mail provider request failed"
+          },
+          "503": {
+            "description": "Required service unavailable"
           }
         }
       }
     },
-    "/api/auth/login": {
+    "/api/v1/auth/login": {
       "post": {
         "tags": [
           "Auth"
@@ -2114,7 +2128,7 @@
         },
         "responses": {
           "200": {
-            "description": "Login successful",
+            "description": "Login successful. Sets userAccessToken and userRefreshToken HttpOnly cookies.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2152,13 +2166,16 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "description": "Verification required"
+          },
           "429": {
-            "description": "Too many login attempts"
+            "description": "At most 15 requests per IP and 10 per normalized email in 3 minutes."
           }
         }
       }
     },
-    "/api/auth/user/refresh": {
+    "/api/v1/auth/user/refresh": {
       "post": {
         "tags": [
           "Auth"
@@ -2171,7 +2188,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Access token refreshed successfully",
+            "description": "Replaces both session cookies and invalidates the previous pair.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2208,32 +2225,36 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "description": "Required service unavailable"
           }
         }
       }
     },
-    "/api/auth/user/logout": {
+    "/api/v1/auth/user/logout": {
       "post": {
         "tags": [
           "Auth"
         ],
-        "summary": "Log out the user and revoke the user refresh token",
+        "summary": "End the current session and clear user cookies",
         "security": [
           {
             "cookieAuth": []
-          }
+          },
+          {
+            "bearerAuth": []
+          },
+          {}
         ],
         "responses": {
           "200": {
-            "description": "Logged out successfully. The user cookies are cleared."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "description": "Idempotent logout. Invalid or missing credentials still clear cookies."
           }
         }
       }
     },
-    "/api/auth/verify-email": {
+    "/api/v1/auth/verify-email": {
       "post": {
         "tags": [
           "Auth"
@@ -2269,18 +2290,24 @@
             "description": "Email verified successfully"
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "description": "Invalid request or invalid or expired code"
+          },
+          "429": {
+            "description": "Five failed attempts invalidate the code. Separate IP quota of five requests in two minutes."
+          },
+          "503": {
+            "description": "Required service unavailable"
           }
         }
       }
     },
-    "/api/auth/resend-otp": {
+    "/api/v1/auth/resend-otp": {
       "post": {
         "tags": [
           "Auth"
         ],
         "summary": "Resend an email verification OTP",
-        "description": "Returns a generic success response whether or not the email belongs to an unverified account to prevent email enumeration.",
+        "description": "Replaces the pending verification code after a 60-second cooldown. Expired registrations must start again.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2303,7 +2330,7 @@
         },
         "responses": {
           "200": {
-            "description": "Generic OTP delivery response. The endpoint does not reveal whether the account exists or is already verified.",
+            "description": "Generic acknowledgement. Inbox delivery is unconfirmed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2311,7 +2338,7 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "If the account exists and needs verification, a new OTP was sent",
+                  "message": "If verification is pending, check your inbox",
                   "data": {
                     "redirectTo": "/verify-otp"
                   }
@@ -2332,7 +2359,7 @@
                 }
               },
               "RateLimit-Reset": {
-                "description": "Unix timestamp when the current rate-limit window resets.",
+                "description": "Seconds remaining before the current rate-limit window resets.",
                 "schema": {
                   "type": "integer"
                 }
@@ -2343,12 +2370,18 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "429": {
-            "description": "Too many OTP requests. The endpoint uses the authentication rate limiter, five requests per 15 minutes."
+            "description": "Cooldown active or five requests per IP in two minutes exhausted."
+          },
+          "502": {
+            "description": "Mail provider request failed"
+          },
+          "503": {
+            "description": "Required service unavailable"
           }
         }
       }
     },
-    "/api/auth/forgot-password": {
+    "/api/v1/auth/forgot-password": {
       "post": {
         "tags": [
           "Auth"
@@ -2376,21 +2409,30 @@
         },
         "responses": {
           "200": {
-            "description": "Password reset flow started"
+            "description": "Generic acknowledgement for eligible and unknown addresses. Eligible codes expire after 15 minutes."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "description": "60-second cooldown or five requests per IP in two minutes reached"
+          },
+          "502": {
+            "description": "Mail provider request failed"
+          },
+          "503": {
+            "description": "Required service unavailable"
           }
         }
       }
     },
-    "/api/auth/reset-password": {
+    "/api/v1/auth/reset-password": {
       "post": {
         "tags": [
           "Auth"
         ],
         "summary": "Reset a donor password using an OTP",
-        "description": "On successful reset, all active refresh-token sessions for the user are revoked.",
+        "description": "Use the email from forgot-password. Success invalidates all prior access and refresh sessions.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2398,10 +2440,16 @@
               "schema": {
                 "type": "object",
                 "required": [
+                  "email",
                   "otp",
                   "newPassword"
                 ],
                 "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "example": "donor@example.com"
+                  },
                   "otp": {
                     "type": "string",
                     "example": "123456"
@@ -2421,12 +2469,21 @@
             "description": "Password reset successfully"
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "description": "Invalid request or invalid or expired code"
+          },
+          "409": {
+            "description": "Concurrent account change"
+          },
+          "429": {
+            "description": "Five failed attempts invalidate the code. Separate IP quota of five requests in two minutes."
+          },
+          "503": {
+            "description": "Required service unavailable"
           }
         }
       }
     },
-    "/api/auth/change-password": {
+    "/api/v1/auth/change-password": {
       "post": {
         "tags": [
           "Auth"
@@ -2465,18 +2522,21 @@
         },
         "responses": {
           "200": {
-            "description": "Password changed successfully"
+            "description": "Password changed. All existing sessions are revoked."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Concurrent account change"
           }
         }
       }
     },
-    "/api/admin/login": {
+    "/api/v1/admin/login": {
       "post": {
         "tags": [
           "Admin"
@@ -2510,7 +2570,7 @@
         },
         "responses": {
           "200": {
-            "description": "Admin logged in successfully",
+            "description": "Admin logged in successfully. Sets adminAccessToken and adminRefreshToken HttpOnly cookies.",
             "content": {
               "application/json": {
                 "example": {
@@ -2541,11 +2601,17 @@
           },
           "401": {
             "description": "Invalid credentials"
+          },
+          "403": {
+            "description": "Inactive account"
+          },
+          "429": {
+            "description": "Login limit exceeded"
           }
         }
       }
     },
-    "/api/admin/profile": {
+    "/api/v1/admin/profile": {
       "get": {
         "tags": [
           "Admin"
@@ -2565,6 +2631,66 @@
           },
           "404": {
             "description": "Admin was not found"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/refresh": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Replace both admin session cookies and invalidate the previous pair",
+        "security": [
+          {
+            "adminRefreshCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New access token and rotated cookies",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "message": "Access token refreshed successfully",
+                  "data": {
+                    "accessToken": "eyJhbGciOi..."
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session or inactive administrator"
+          },
+          "429": {
+            "description": "Rate limit reached"
+          },
+          "503": {
+            "description": "Session store unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/logout": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "End the current administrator session and clear admin cookies",
+        "security": [
+          {
+            "adminRefreshCookie": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Idempotent logout"
           }
         }
       }
