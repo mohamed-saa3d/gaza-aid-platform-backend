@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AdminRole, Role, type Prisma } from '@prisma/client';
 import { prisma } from '../../shared/database/prisma';
 import { AppError } from '../../shared/errors/app-error';
-import { signRefreshToken, signToken, verifyRefreshToken, type AuthTokenPayload } from '../../shared/utils/jwt';
+import { signRefreshToken, signToken, verifyToken, verifyRefreshToken, type AuthTokenPayload } from '../../shared/utils/jwt';
 
 type Principal = { id: string; email: string; role: Role | AdminRole };
 const fingerprint = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -79,10 +79,26 @@ async function revoke(db: Prisma.TransactionClient, claims: AuthTokenPayload, to
   return claims.isAdmin ? db.adminSession.updateMany(args) : db.refreshSession.updateMany(args);
 }
 
-export async function endSession(token: string, admin: boolean) {
-  let claims;
-  try { claims = parseRefresh(token, admin); } catch { return; }
-  await revoke(prisma, claims, token);
+export async function endSession(refresh: string | undefined, access: string | null, admin: boolean) {
+  if (refresh) {
+    let claims: AuthTokenPayload | undefined;
+    try { claims = parseRefresh(refresh, admin); } catch { /* Try access-only logout. */ }
+    if (claims) {
+      await revoke(prisma, claims, refresh);
+      return;
+    }
+  }
+  if (!access) return;
+  let claims: AuthTokenPayload;
+  try { claims = verifyToken(access); } catch { return; }
+  if (!matchesScope(claims, admin)) return;
+  const data = { revokedAt: new Date(), tokenHash: randomUUID() };
+  const id = claims.sessionId!;
+  if (admin) {
+    await prisma.adminSession.updateMany({ where: { id, adminId: claims.id }, data });
+  } else {
+    await prisma.refreshSession.updateMany({ where: { id, userId: claims.id }, data });
+  }
 }
 
 export async function rotateSession(token: string, admin: boolean) {

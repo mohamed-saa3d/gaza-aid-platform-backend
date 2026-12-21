@@ -1,3 +1,4 @@
+import { getAccessToken } from '../../shared/middlewares/auth.middleware';
 import { rotateSession, endSession } from '../auth/sessions';
 import type { Request, RequestHandler } from 'express';
 import { env } from '../../config/env';
@@ -164,9 +165,7 @@ export const logoutUser: RequestHandler = async (req, res, next) => {
   try {
     const refreshToken = req.cookies?.userRefreshToken;
 
-    if (refreshToken) {
-      await endSession(refreshToken, false);
-    }
+    await endSession(refreshToken, getAccessToken(req, 'user'), false);
 
     res.clearCookie('userAccessToken', cookieBaseOptions);
     res.clearCookie('userRefreshToken', cookieBaseOptions);

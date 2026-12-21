@@ -27,7 +27,7 @@ const getBearerToken = (authorizationHeader?: string): string | null => {
 
 type AuthScope = 'user' | 'admin';
 
-const getAccessToken = (req: Request, scope: AuthScope): string | null => {
+export const getAccessToken = (req: Request, scope: AuthScope): string | null => {
   const cookieToken = scope === 'admin'
     ? req.cookies?.adminAccessToken ?? null
     : req.cookies?.userAccessToken ?? null;
@@ -90,16 +90,18 @@ export const requireAdmin = (req: Request, res: Response, next: NextFunction) =>
 
 export const optionalAuth = async (req: Request, _res: Response, next: NextFunction) => {
   const token = getAccessToken(req, 'user');
-  if (token) {
-    try {
-      const claims = verifyToken(token);
-      await checkAccess(claims, false);
-      req.user = claims;
-    } catch (error) {
-      if (!(error instanceof AppError) && !(error instanceof Error && /^(JsonWebTokenError|TokenExpiredError|NotBeforeError)$/.test(error.name))) {
-        return next(error);
-      }
-    }
+  if (!token) return next();
+  let claims: AuthTokenPayload;
+  try {
+    claims = verifyToken(token);
+  } catch {
+    return next();
+  }
+  try {
+    await checkAccess(claims, false);
+    req.user = claims;
+  } catch (error) {
+    if (!(error instanceof AppError && error.statusCode === 401)) return next(error);
   }
   next();
 };

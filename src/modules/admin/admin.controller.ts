@@ -1,3 +1,4 @@
+import { getAccessToken } from '../../shared/middlewares/auth.middleware';
 import { rotateSession, endSession } from '../auth/sessions';
 import type { RequestHandler } from 'express';
 import { env } from '../../config/env';
@@ -96,7 +97,7 @@ export const refreshAdminToken: RequestHandler = async (req, res, next) => {
 export const logoutAdmin: RequestHandler = async (req, res, next) => {
   try {
     const token = req.cookies?.adminRefreshToken;
-    if (token) await endSession(token, true);
+    await endSession(token, getAccessToken(req, 'admin'), true);
     res.clearCookie(adminCookieNames.access, cookieBaseOptions);
     res.clearCookie(adminCookieNames.refresh, cookieBaseOptions);
     res.clearCookie(adminCookieNames.role, cookieBaseOptions);
