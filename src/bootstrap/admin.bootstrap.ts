@@ -27,12 +27,8 @@ export const seedAdmin = async (): Promise<void> => {
         role: AdminRole.ADMIN,
         isActive: true,
       },
-      update: {
-        passwordHash,
-        role: AdminRole.ADMIN,
-        isActive: true,
-        deletedAt: null,
-      },
+      // Startup provisions missing administrators only. Never reset an existing account.
+      update: {},
     });
   } catch (error: unknown) {
     const isDatabaseConnectionError =
