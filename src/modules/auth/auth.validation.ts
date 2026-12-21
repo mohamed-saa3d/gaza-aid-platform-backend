@@ -41,6 +41,7 @@ export const refreshTokenSchema = z.object({
 
 export const resetPasswordSchema = z.object({
   body: z.object({
+    email: z.email().trim().toLowerCase(),
     otp: z.string().trim().regex(/^[0-9]{6}$/, 'OTP must be a 6-digit number'),
     newPassword: z.string().min(8, 'Password must be at least 8 characters'),
   }),

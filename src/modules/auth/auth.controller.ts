@@ -192,7 +192,7 @@ export const logoutUser: RequestHandler = async (req, res, next) => {
 
 export const resetPassword: RequestHandler = async (req, res, next) => {
   try {
-    await authService.resetPassword(req.body.otp, req.body.newPassword);
+    await authService.resetPassword(req.body.email, req.body.otp, req.body.newPassword);
 
     res.status(200).json({
       success: true,

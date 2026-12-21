@@ -1,6 +1,7 @@
+import { notSoftDeleted } from '../../shared/utils/soft-delete';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { Prisma, Role, AdminRole } from '@prisma/client';
+import { Role, AdminRole } from '@prisma/client';
 import { prisma } from '../../shared/database/prisma';
 import { AppError } from '../../shared/errors/app-error';
 import { isPrismaKnownRequestError } from '../../shared/utils/prisma-error';
@@ -12,7 +13,7 @@ import type { LoginInput, PendingRegistration, RegisterInput } from './auth.type
 
 const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const normalizeEmail = (email: string): string => email.trim().toLowerCase();
-const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
+type ResetTarget = { id: string; version: string };
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const createRefreshSession = async (userId: string, role: string) => {
   const sessionId = crypto.randomUUID();
@@ -269,75 +270,40 @@ export const authService = {
     }
   },
 
-  async forgotPassword(email: string) {
-    const normalizedEmail = normalizeEmail(email);
-    const user = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      select: { id: true },
-    });
-
-    if (!user) {
-      return {
-        message: 'Password reset OTP sent to your email',
-        redirectTo: '/reset-password',
-      };
-    }
-
-    const otp = generateOTP();
-    const otpHash = hashToken(otp);
-    const resetExpires = new Date(Date.now() + 15 * 60 * 1000);
-
-    await prisma.authToken.create({
-      data: {
-        token: otpHash,
-        type: 'PASSWORD_RESET',
-        expiresAt: resetExpires,
-        user: { connect: { id: user.id } },
-      },
-    });
-
-    await emailService.sendPasswordResetEmail(normalizedEmail, otp);
-    return {
-      message: 'Password reset OTP sent to your email',
-      redirectTo: '/reset-password',
-    };
+  async forgotPassword(address: string) {
+    const email = normalizeEmail(address);
+    const user = await prisma.user.findUnique({ where: { email } });
+    const eligible = user && !user.deletedAt && user.isEmailVerified;
+    // Apply the same cooldown for unknown addresses without sending them mail.
+    await issue<ResetTarget>('reset', email,
+      eligible ? { id: user.id, version: hashToken(user.password) } : { id: '', version: '' },
+      eligible ? emailService.sendPasswordResetEmail : async () => {},
+    );
+    return { message: 'If the account is eligible, check your inbox', redirectTo: '/reset-password' };
   },
 
-  async resetPassword(otp: string, newPassword: string) {
-    const tokenHash = hashToken(otp);
-    const authToken = await prisma.authToken.findFirst({
-      where: { token: tokenHash, type: 'PASSWORD_RESET' },
-      select: {
-        id: true,
-        userId: true,
-        type: true,
-        expiresAt: true,
-      },
-    });
-
-    if (
-      !authToken ||
-      authToken.type !== 'PASSWORD_RESET' ||
-      authToken.expiresAt <= new Date()
-    ) {
-      throw new AppError('Invalid or expired password reset token', 400);
+  async resetPassword(address: string, otp: string, newPassword: string) {
+    const email = normalizeEmail(address);
+    const target = await consume<ResetTarget>('reset', email, otp);
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user || user.id !== target.id || user.deletedAt || !user.isEmailVerified ||
+        hashToken(user.password) !== target.version) {
+      throw new AppError('Invalid or expired code', 400);
     }
+    return this.replacePassword(user.id, user.password, newPassword);
+  },
 
-    const passwordHash = await bcrypt.hash(newPassword, 12);
-    const [user] = await prisma.$transaction([
-      prisma.user.update({
-        where: { id: authToken.userId },
-        data: { password: passwordHash },
-        select: userSelect,
-      }),
-      prisma.authToken.delete({ where: { id: authToken.id } }),
-      prisma.refreshSession.updateMany({
-        where: { userId: authToken.userId },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
-
-    return user;
+  async replacePassword(userId: string, previous: string, newPassword: string) {
+    const password = await bcrypt.hash(newPassword, 12);
+    return prisma.$transaction(async tx => {
+      const updated = await tx.user.updateMany({
+        where: { id: userId, password: previous, ...notSoftDeleted },
+        data: { password },
+      });
+      if (updated.count !== 1) throw new AppError('Account changed, please retry', 409);
+      await tx.refreshSession.updateMany({ where: { userId }, data: { revokedAt: new Date() } });
+      return tx.user.findUniqueOrThrow({ where: { id: userId }, select: userSelect });
+    });
   },
 
   async changePassword(userId: string, oldPassword: string, newPassword: string) {
