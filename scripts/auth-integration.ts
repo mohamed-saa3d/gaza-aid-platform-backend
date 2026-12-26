@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID, createHmac } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { readFileSync } from 'node:fs';
+import type { Request, Response, NextFunction } from 'express';
 
 async function run() {
   assert.equal(process.env.NODE_ENV, 'test');
@@ -42,23 +44,240 @@ async function run() {
     assert.deepEqual(value, expected, label);
     console.log('PASS', ++checks, label);
   };
-  async function request(path: string, body?: object, cookie = '', client = 1) {
+  async function request(path: string, body?: object, cookie = '', client = 1,
+    options: { method?: string; bearer?: string } = {}) {
     const res = await fetch(root + path, {
-      method: body ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json', cookie, 'X-Forwarded-For': '192.0.2.' + client },
+      method: options.method ?? (body ? 'POST' : 'GET'),
+      headers: { 'Content-Type': 'application/json', cookie, 'X-Forwarded-For': '192.0.2.' + client,
+        ...(options.bearer ? { authorization: 'Bearer ' + options.bearer } : {}) },
       body: body && JSON.stringify(body),
     });
     const cookies = res.headers
       .getSetCookie()
       .map((x) => x.split(';')[0])
       .join('; ');
-    await res.text();
-    return { status: res.status, cookies };
+    const json = await res.json() as { data?: Record<string, unknown> | Record<string, unknown>[] };
+    return { status: res.status, cookies, json };
   }
   const email = randomUUID() + '@example.test';
   const second = randomUUID() + '@example.test';
   const password = randomUUID();
   const credentials = { email, password };
+  if (process.argv.includes('--access')) {
+    const { requireUser, requireAdmin, optionalAuth, getAccessToken } =
+      await import('../src/shared/middlewares/auth.middleware.js');
+    const { signToken, verifyToken } = await import('../src/shared/utils/jwt.js');
+    const { startSession } = await import('../src/modules/auth/sessions.js');
+    const { errorMiddleware } = await import('../src/shared/errors/error.middleware.js');
+    const hash = await bcrypt.hash(password, 10);
+    const a = await prisma.user.create({ data: { email, password: hash, name: 'Donor A', isEmailVerified: true } });
+    const b = await prisma.user.create({ data: { email: second, password: hash, name: 'Donor B', isEmailVerified: true } });
+    const admin = await prisma.admin.create({ data: {
+      email: randomUUID() + '@example.test', passwordHash: hash, name: 'Test admin',
+    } });
+    const donor = await request('/auth/login', credentials);
+    const manager = await request('/admin/login', { email: admin.email, password });
+    check([donor.status, manager.status], [200, 200], 'access fixture logins');
+    const both = donor.cookies + '; ' + manager.cookies;
+    const access = (cookies: string, scope: string) =>
+      cookies.split('; ').find(x => x.startsWith(scope + 'AccessToken='))!.split('=').slice(1).join('=');
+    const userToken = access(donor.cookies, 'user');
+    const adminToken = access(manager.cookies, 'admin');
+    const identityClaims = (token: string) => {
+      const { id, role, email, sessionId, isAdmin } = verifyToken(token);
+      return { id, role, email, sessionId, isAdmin };
+    };
+    const safe = (value: unknown): boolean => value === null || typeof value !== 'object' ||
+      Object.entries(value).every(([key, item]) => !/password|hash|token|secret/i.test(key) && safe(item));
+    const identity = (result: Awaited<ReturnType<typeof request>>, id: string, label: string) => {
+      check(result.status, 200, label + ' status');
+      check((result.json.data as Record<string, unknown>)?.id, id, label + ' identity');
+      check(safe(result.json), true, label + ' safe fields');
+    };
+    const scenario = async (id: string, action: () => Promise<void>) => {
+      const before = checks;
+      await action();
+      console.log('SCENARIO', id, 'PASS', checks - before, 'assertions');
+    };
+    await scenario('T01', async () => {
+      for (const path of ['/users/profile', '/admin/profile']) {
+        const result = await request(path);
+        check(result.status, 401, 'guest ' + path);
+        check(result.json.data, undefined, 'no account in rejection');
+      }
+    });
+    await scenario('T02', async () => {
+      identity(await request('/users/profile', undefined, donor.cookies), a.id, 'donor profile');
+      identity(await request('/admin/profile', undefined, manager.cookies), admin.id, 'admin profile');
+    });
+    await scenario('T03', async () => {
+      for (const [path, cookie] of [['/users/profile', manager.cookies], ['/admin/profile', donor.cookies]]) {
+        const result = await request(path, undefined, cookie);
+        check(result.status, 401, 'other scope rejected');
+        check(result.json.data, undefined, 'other scope has no account data');
+      }
+      check((await request('/admin/profile', undefined, '', 1, { bearer: userToken })).status, 401, 'donor Bearer cannot enter admin');
+      check((await request('/users/profile', undefined, '', 1, { bearer: adminToken })).status, 401, 'admin Bearer cannot enter user');
+    });
+    await scenario('T04', async () => {
+      for (let repeat = 0; repeat < 2; repeat++) {
+        identity(await request('/users/profile', undefined, both), a.id, 'both cookies user');
+        identity(await request('/admin/profile', undefined, both), admin.id, 'both cookies admin');
+      }
+    });
+    await scenario('T05', async () => {
+      // Independent session pairs: reuses the login/request fixtures, no rotation re-test here.
+      for (const endAdmin of [true, false]) {
+        const u = await request('/auth/login', credentials, '', endAdmin ? 101 : 102);
+        const m = await request('/admin/login', { email: admin.email, password }, '', endAdmin ? 103 : 104);
+        check([u.status, m.status], [200, 200], 'independent pair logins');
+        const cookies = u.cookies + '; ' + m.cookies;
+        const logout = await request(endAdmin ? '/admin/logout' : '/auth/user/logout', {}, cookies);
+        check(logout.status, 200, 'scoped logout');
+        check(logout.cookies.includes(endAdmin ? 'userAccessToken=' : 'adminAccessToken='), false, 'other scope cookie not cleared');
+        identity(await request(endAdmin ? '/users/profile' : '/admin/profile', undefined, cookies),
+          endAdmin ? a.id : admin.id, 'surviving scope');
+      }
+      for (const path of ['/admin/logout', '/auth/user/logout']) {
+        check((await request(path, {})).status, 200, 'logout without session remains idempotent');
+      }
+    });
+    await scenario('T06', async () => {
+      const claims = identityClaims(userToken);
+      const jwt = (await import('jsonwebtoken')).default;
+      const expired = jwt.sign({ ...claims, exp: 1 }, process.env.JWT_SECRET!, { audience: 'gaza-access' });
+      check((await request('/users/profile', undefined, '', 1, { bearer: expired })).status, 401, 'expired access');
+      const stale = await startSession(a);
+      const staleClaims = verifyToken(stale.accessToken);
+      await prisma.refreshSession.update({ where: { id: staleClaims.sessionId }, data: { expiresAt: new Date(0) } });
+      check((await request('/users/profile', undefined, '', 1, { bearer: stale.accessToken })).status, 401, 'expired stored session');
+      const otherSession = await startSession(b);
+      const wrongOwner = signToken({ ...claims, sessionId: verifyToken(otherSession.accessToken).sessionId });
+      check((await request('/users/profile', undefined, '', 1, { bearer: wrongOwner })).status, 401, 'session belongs to another donor');
+      const missing = await prisma.user.create({ data: { email: randomUUID() + '@example.test', password: hash, name: 'Disposable', isEmailVerified: true } });
+      const removed = await startSession(missing);
+      await prisma.user.delete({ where: { id: missing.id } });
+      check((await request('/users/profile', undefined, '', 1, { bearer: removed.accessToken })).status, 401, 'removed principal');
+      await prisma.user.update({ where: { id: a.id }, data: { isEmailVerified: false } });
+      check((await request('/users/profile', undefined, donor.cookies)).status, 401, 'unverified principal');
+      await prisma.user.update({ where: { id: a.id }, data: { isEmailVerified: true } });
+      // Revoked/deleted/disabled cases are asserted by the existing normal and --sessions runs.
+    });
+    await scenario('T07', async () => {
+      const beforeB = await prisma.user.findUniqueOrThrow({ where: { id: b.id } });
+      identity(await request('/users/profile?userId=' + b.id, undefined, donor.cookies), a.id, 'query cannot choose donor B');
+      const updated = await request('/users/profile', { name: 'Donor A updated', userId: b.id, id: b.id }, donor.cookies, 1, { method: 'PATCH' });
+      identity(updated, a.id, 'profile update owner');
+      check((await prisma.user.findUniqueOrThrow({ where: { id: a.id } })).name, 'Donor A updated', 'A changed in database');
+      check(await prisma.user.findUniqueOrThrow({ where: { id: b.id } }), beforeB, 'B unchanged in database');
+    });
+    await scenario('T08', async () => {
+      check((await request('/users/admin/all')).status, 401, 'guest user listing denied');
+      check((await request('/users/admin/all', undefined, donor.cookies)).status, 401, 'donor user listing denied');
+      const result = await request('/users/admin/all', undefined, manager.cookies);
+      check(result.status, 200, 'admin user listing');
+      check(Array.isArray(result.json.data) && result.json.data.some(u => u.id === a.id), true, 'admin sees fixture');
+      check(safe(result.json), true, 'user listing safe fields');
+    });
+    await scenario('T09', async () => {
+      const expected = new Map<string, 'user' | 'admin'>();
+      const user = ['POST /auth/change-password', 'GET /users/profile', 'PATCH /users/profile', 'PATCH /users/me/avatar',
+        'POST /users/change-password', 'DELETE /users/account', 'GET /users/me/donations', 'GET /wallets/me',
+        'GET /wallets/me/transactions', 'POST /wallets/me/deposit', 'POST /wallets/me/withdraw', 'POST /payments/checkout'];
+      const managers = ['GET /admin/profile', 'GET /users/admin/all', 'GET /donations', 'GET /ratings',
+        'GET /subscribers', 'POST /subscribers/broadcast', 'PUT /settings'];
+      for (const module of ['projects', 'categories', 'news', 'faqs', 'live-streams']) {
+        managers.push('POST /' + module, 'PUT /' + module + '/:id', 'DELETE /' + module + '/:id');
+      }
+      user.forEach(key => expected.set(key, 'user'));
+      managers.forEach(key => expected.set(key, 'admin'));
+      const source = readFileSync('src/app.ts', 'utf8');
+      const seen = new Set<string>();
+      for (const [, mount, routerName] of source.matchAll(/^app\.use\(`\$\{env\.API_PREFIX\}([^`]+)`,\s*(\w+)\);/gm)) {
+        const importPath = [...source.matchAll(/import \{ (\w+) \} from '([^']+\.routes)';/g)]
+          .find(([, name]) => name === routerName)![2];
+        const router = (await import('../src/' + importPath.replace(/^\.\//, '') + '.js'))[routerName];
+        for (const layer of router.stack) {
+          const route = layer.route;
+          if (!route) continue;
+          for (const method of Object.keys(route.methods)) {
+            const path = mount + route.path.replace(/\/$/, '');
+            const key = method.toUpperCase() + ' ' + path;
+            const scope = expected.get(key);
+            if (!scope) continue;
+            seen.add(key);
+            check(route.stack[0].handle === (scope === 'user' ? requireUser : requireAdmin), true, key + ' guard first');
+            for (const cookie of ['', scope === 'user' ? manager.cookies : donor.cookies]) {
+              const result = await request(path.replace(':id', a.id), method === 'get' ? undefined : {}, cookie, 110,
+                { method: method.toUpperCase() });
+              check(result.status, 401, key + ' rejects before validation/upload/business');
+            }
+          }
+        }
+      }
+      check([...seen].sort(), [...expected.keys()].sort(), 'all 34 protected operations covered');
+    });
+    const invoke = async (guard: typeof optionalAuth, cookie: string, bearer?: string) => {
+      const req = { cookies: Object.fromEntries(cookie.split('; ').filter(Boolean).map(x => x.split('='))),
+        headers: { authorization: bearer ? 'Bearer ' + bearer : undefined } } as Request;
+      let failure: unknown;
+      let called = 0;
+      await guard(req, {} as Response, (error?: unknown) => { failure = error; called++; });
+      check(called, 1, 'identity middleware calls next once');
+      return { req, failure };
+    };
+    await scenario('T10', async () => {
+      const viewers: Array<[string, string | undefined]> = [
+        ['', undefined], [donor.cookies, a.id], [manager.cookies, undefined], ['userAccessToken=invalid', undefined],
+      ];
+      for (const [cookie, id] of viewers) {
+        const result = await invoke(optionalAuth, cookie);
+        check(result.req.user?.id, id, 'optional donor or guest identity');
+        check(result.failure, undefined, 'optional identity accepted');
+      }
+    });
+    await scenario('T11', async () => {
+      for (const [path, cookie, token, id] of [
+        ['/users/profile', donor.cookies, userToken, a.id], ['/admin/profile', manager.cookies, adminToken, admin.id],
+      ]) {
+        identity(await request(path, undefined, '', 1, { bearer: token }), id, 'Bearer only');
+        identity(await request(path, undefined, cookie, 1, { bearer: token }), id, 'matching Cookie and Bearer');
+      }
+      // Cookie-only is T02. Isolated token selection must reject any conflicting identity field.
+      const claims = identityClaims(userToken);
+      for (const patch of [{ id: b.id }, { sessionId: randomUUID() }, { email: b.email }, { role: 'ADMIN' }, { isAdmin: true }]) {
+        const req = { cookies: { userAccessToken: userToken }, headers: { authorization: 'Bearer ' + signToken({ ...claims, ...patch }) } } as unknown as Request;
+        check(getAccessToken(req, 'user'), null, 'conflicting identity rejected');
+      }
+      check((await request('/users/profile', undefined, donor.cookies, 1, { bearer: adminToken })).status, 401, 'conflicting credentials HTTP rejection');
+    });
+    await scenario('T12', async () => {
+      const originalFind = prisma.user.findUnique;
+      const originalEnv = process.env.NODE_ENV;
+      try {
+        prisma.user.findUnique = (() => { throw new Error('Synthetic dependency failure'); }) as typeof originalFind;
+        for (const guard of [requireUser, optionalAuth]) {
+          const result = await invoke(guard, donor.cookies);
+          check(result.req.user, undefined, 'dependency failure attaches no identity');
+          check(result.failure instanceof Error, true, 'dependency failure propagates');
+          let status: number | undefined;
+          let payload: unknown;
+          const res = { status(code: number) { status = code; return this; }, json(body: unknown) { payload = body; } };
+          process.env.NODE_ENV = 'production';
+          errorMiddleware(result.failure, result.req, res as Response, (() => {}) as NextFunction);
+          check(status, 500, 'real error handler returns 500');
+          check(payload, { success: false, message: 'Internal server error' }, 'production error response hides internal details');
+        }
+      } finally {
+        prisma.user.findUnique = originalFind;
+        process.env.NODE_ENV = originalEnv;
+      }
+    });
+    console.log('TOTAL', checks, 'ACCESS scenarios 12');
+    server.close();
+    await prisma.$disconnect();
+    return;
+  }
   // Copy this same runner to the pinned baseline to compare HTTP behaviour.
   if (process.argv.includes('--sessions')) {
     const passwordHash = await bcrypt.hash(password, 12);
@@ -88,13 +307,18 @@ async function run() {
     };
     const active = await post('/admin/login', admin);
     await prisma.admin.update({ where: { id: record.id }, data: { isActive: false } });
+    const disabledAdminRefresh = (await request('/admin/refresh', {}, active)).status;
+    for (const [label, status] of Object.entries({ ...statuses, disabledAdminRefresh })) {
+      check(status, 401, label);
+    }
     console.log(
       'SESSION RESULTS',
       JSON.stringify({
         ...statuses,
-        disabledAdminRefresh: (await request('/admin/refresh', {}, active)).status,
+        disabledAdminRefresh,
       }),
     );
+    console.log('TOTAL', checks, 'SESSION cases 7');
     server.close();
     await prisma.$disconnect();
     return;
