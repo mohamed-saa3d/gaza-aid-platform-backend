@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { randomUUID, createHmac } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import type { Request, Response, NextFunction } from 'express';
 
 async function run() {
@@ -169,7 +170,7 @@ async function run() {
       const updated = await request('/users/profile', { name: 'Donor A updated', userId: b.id, id: b.id }, donor.cookies, 1, { method: 'PATCH' });
       identity(updated, a.id, 'profile update owner');
       check((await prisma.user.findUniqueOrThrow({ where: { id: a.id } })).name, 'Donor A updated', 'A changed in database');
-      check(await prisma.user.findUniqueOrThrow({ where: { id: b.id } }), beforeB, 'B unchanged in database');
+      check(isDeepStrictEqual(await prisma.user.findUniqueOrThrow({ where: { id: b.id } }), beforeB), true, 'B unchanged in database');
     });
     await scenario('T08', async () => {
       check((await request('/users/admin/all')).status, 401, 'guest user listing denied');
@@ -247,7 +248,7 @@ async function run() {
       const claims = identityClaims(userToken);
       for (const patch of [{ id: b.id }, { sessionId: randomUUID() }, { email: b.email }, { role: 'ADMIN' }, { isAdmin: true }]) {
         const req = { cookies: { userAccessToken: userToken }, headers: { authorization: 'Bearer ' + signToken({ ...claims, ...patch }) } } as unknown as Request;
-        check(getAccessToken(req, 'user'), null, 'conflicting identity rejected');
+        check(getAccessToken(req, 'user') === null, true, 'conflicting identity rejected');
       }
       check((await request('/users/profile', undefined, donor.cookies, 1, { bearer: adminToken })).status, 401, 'conflicting credentials HTTP rejection');
     });
