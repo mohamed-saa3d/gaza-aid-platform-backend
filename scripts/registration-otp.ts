@@ -111,6 +111,18 @@ export async function runRegistrationOtp(f: Fixtures) {
       await noSession(email, result);
       eq((await call('login', { email, password })).status, 401, 'pending registration cannot log in');
     });
+    await scenario('O02', async () => {
+      const r = fresh();
+      eq((await register('  ' + r.toUpperCase() + '  ')).status, 201, 'register normalizes before validation');
+      eq(messages(r), 1, 'register preserves dot and plus identity');
+      const s = await setup(); await age(s);
+      eq((await resend('  ' + s.toUpperCase() + '  ')).status, 200, 'resend normalizes before validation');
+      eq(messages(s), 2, 'resend targets same normalized identity');
+      const v = await setup();
+      const result = await call('verify-email', { email: '  ' + v.toUpperCase() + '  ', otp: mail.get(v) });
+      eq(result.status, 200, 'verify normalizes before validation');
+      eq((result.json as Json).data?.user?.email, v, 'verified email retains dot and plus');
+    });
     await scenario('O03', async () => {
       const email = await setup(); const before = await required(email), n = deliveries.length;
       for (const patch of [{ name: 'a' }, { password: 'short' }, { email: 'invalid' }]) {
@@ -300,7 +312,7 @@ export async function runRegistrationOtp(f: Fixtures) {
     });
     await scenario('O20', async () => {
       eq(f.isRedisReady(), !f.offline, 'expected Redis availability throughout OTP suite');
-      eq(outcomes.length, 12, 'all preceding OTP scenarios actually executed');
+      eq(outcomes.length, 13, 'all preceding OTP scenarios actually executed');
     });
   } finally {
     globalThis.fetch = realFetch;
