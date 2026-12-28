@@ -29,12 +29,14 @@ async function run() {
   }
   const originalSend = emailService.sendVerificationEmail;
   const mail = new Map<string, string>();
-  const capture = async (to: string, otp: string) => {
+  const deliveries: Array<{ to: string; otp: string; purpose: 'verify' | 'reset' }> = [];
+  const capture = async (to: string, otp: string, purpose: 'verify' | 'reset' = 'verify') => {
     assert.match(otp, /^\d{6}$/);
     mail.set(to, otp);
+    deliveries.push({ to, otp, purpose });
   };
   emailService.sendVerificationEmail = capture;
-  emailService.sendPasswordResetEmail = capture;
+  emailService.sendPasswordResetEmail = (to, otp) => capture(to, otp, 'reset');
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const addr = server.address();
@@ -64,6 +66,15 @@ async function run() {
   const second = randomUUID() + '@example.test';
   const password = randomUUID();
   const credentials = { email, password };
+  if (process.argv.includes('--otp')) {
+    const { runRegistrationOtp } = await import('./registration-otp.js');
+    const result = await runRegistrationOtp({ prisma, request, mail, deliveries, capture,
+      originalSend, emailService, root, offline, password, isRedisReady: () => redisClient.isReady });
+    server.close();
+    await prisma.$disconnect();
+    if (result.failed) throw new Error('OTP acceptance scenarios failed; see sanitized OTP summary');
+    return;
+  }
   if (process.argv.includes('--access')) {
     const { requireUser, requireAdmin, optionalAuth, getAccessToken } =
       await import('../src/shared/middlewares/auth.middleware.js');
