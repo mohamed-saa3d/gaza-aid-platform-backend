@@ -266,6 +266,30 @@ export async function runRegistrationOtp(f: Fixtures) {
         eq(await prisma.user.count({ where: { email: user.email } }), 1, 'no extra legacy account');
       }
     });
+    await scenario('O13', async () => {
+      // Change the persisted account after the service read, immediately before its update.
+      for (const state of ['deleted', 'verified', 'renamed'] as const) {
+        const user = await createLegacy();
+        eq((await resend(user.email)).status, 200, state + ' issued');
+        const original = prisma.user.update;
+        let changed: typeof user | undefined;
+        try {
+          prisma.user.update = (async (args: Parameters<typeof original>[0]) => {
+            changed = await original({ where: { id: user.id }, data:
+              state === 'deleted' ? { deletedAt: new Date() } :
+              state === 'verified' ? { isEmailVerified: true } : { email: fresh() } });
+            return original(args);
+          }) as unknown as typeof original;
+          const response = await verify(user.email);
+          eq(response.status, 400, state + ' no longer eligible');
+          eq((response.json as Json).data === undefined, true, state + ' no profile returned');
+        } finally { prisma.user.update = original; }
+        eq(Boolean(changed), true, state + ' interleaving reached');
+        eq(isDeepStrictEqual(await prisma.user.findUnique({ where: { id: user.id } }), changed),
+          true, state + ' competing update preserved');
+        eq(await prisma.refreshSession.count({ where: { userId: user.id } }), 0, state + ' no session');
+      }
+    });
     const gate = () => {
       let open!: () => void, mark!: () => void;
       const released = new Promise<void>(resolve => { open = resolve; });
@@ -312,7 +336,7 @@ export async function runRegistrationOtp(f: Fixtures) {
     });
     await scenario('O20', async () => {
       eq(f.isRedisReady(), !f.offline, 'expected Redis availability throughout OTP suite');
-      eq(outcomes.length, 13, 'all preceding OTP scenarios actually executed');
+      eq(outcomes.length, 14, 'all preceding OTP scenarios actually executed');
     });
   } finally {
     globalThis.fetch = realFetch;
