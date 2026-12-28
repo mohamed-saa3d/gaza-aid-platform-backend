@@ -398,9 +398,80 @@ export async function runRegistrationOtp(f: Fixtures) {
       eq((await call('reset-password', { email: legacy.email, otp: other, newPassword: randomUUID() })).status, 200, 'same-account proper reset remains usable');
       eq((await call('reset-password', { email: user.email, otp: resetCode, newPassword: randomUUID() })).status, 200, 'original valid reset remains usable');
     });
+    await scenario('O18', async () => {
+      for (const stage of ['first','resend']) for (const code of [502,503]) {
+        const email = stage === 'resend' ? await setup() : fresh();
+        if (stage === 'resend') await age(email);
+        const old = mail.get(email), originalKey = env.RESEND_API_KEY, saved = emailService.sendVerificationEmail;
+        try {
+          emailService.sendVerificationEmail = f.originalSend;
+          env.RESEND_API_KEY = code === 503 ? undefined : 'isolated-test';
+          globalThis.fetch = (input, init) => String(input) === 'https://api.resend.com/emails'
+            ? Promise.resolve(Response.json({ error: 'Synthetic provider rejection' }, { status: 403 })) : localFetch(input, init);
+          eq((await (stage === 'first' ? register(email) : resend(email))).status, code, stage + ' delivery failure ' + code);
+        } finally { emailService.sendVerificationEmail = saved; env.RESEND_API_KEY = originalKey; globalThis.fetch = localFetch; }
+        eq(await record(email), null, 'failed version cleaned up');
+        eq(await prisma.user.count({ where: { email } }), 0, 'delivery failure no account');
+        if (old) eq((await verify(email, old)).status, 400, 'failed resend does not revive previous code');
+        eq((await register(email)).status, 201, 'registration retries after delivery recovers');
+        eq((await verify(email)).status, 200, 'retry activation succeeds');
+      }
+      for (let repeat = 0; repeat < 3; repeat++) {
+        const email = fresh(), wait = gate(), saved = emailService.sendVerificationEmail;
+        let held: Promise<number> | undefined;
+        try {
+          emailService.sendVerificationEmail = async () => { wait.mark(); await wait.released; throw new AppError('Synthetic delivery failure', 502); };
+          held = statusOf(() => authService.register({ name: 'Cleanup donor', email, password }));
+          await wait.reached(); const before = await required(email); await age(email);
+          emailService.sendVerificationEmail = saved;
+          await otp.issue('verify', email, JSON.parse(before.payload), saved, before.nonce);
+          const replacement = await required(email);
+          wait.open(); eq(await held, 502, 'late original delivery fails ' + repeat);
+          eq((await required(email)).nonce === replacement.nonce, true, 'late cleanup preserves newer version');
+          eq((await verify(email)).status, 200, 'newer version remains consumable');
+        } finally { wait.open(); if (held) await held; emailService.sendVerificationEmail = saved; }
+      }
+    });
+    await scenario('O19', async () => {
+      const email = fresh(), savedRaw = prisma.$runCommandRaw, count = deliveries.length;
+      try {
+        prisma.$runCommandRaw = (() => Promise.reject(new Error('Synthetic OTP storage outage'))) as typeof savedRaw;
+        eq((await register(email)).status, 503, 'OTP command outage is service failure');
+      } finally { prisma.$runCommandRaw = savedRaw; }
+      eq(deliveries.length, count, 'storage failure sends no mail'); eq(await record(email), null, 'storage failure no challenge');
+      const pending = await setup(), originalRead = prisma.otpChallenge.findUnique;
+      try {
+        prisma.otpChallenge.findUnique = (() => Promise.reject(new Error('Synthetic OTP read outage'))) as typeof originalRead;
+        eq((await verify(pending)).status, 503, 'OTP read outage is service failure');
+      } finally { prisma.otpChallenge.findUnique = originalRead; }
+      eq((await verify(pending)).status, 200, 'read recovery preserves consumable request');
+      for (const committed of [false,true]) {
+        const address = await setup(), originalCreate = prisma.user.create;
+        try {
+          prisma.user.create = (async (args: any) => {
+            if (committed) await originalCreate.call(prisma.user, args);
+            throw new Error('Synthetic account creation failure');
+          }) as unknown as typeof originalCreate;
+          const result = await verify(address);
+          eq(result.status, 500, 'account creation failure actual HTTP 500');
+          await noSession(address);
+        } finally { prisma.user.create = originalCreate; }
+        eq(await record(address), null, 'challenge consumed before separate account operation');
+        eq(await prisma.user.count({ where: { email: address } }), committed ? 1 : 0, 'account operation final state');
+        eq((await register(address)).status, committed ? 409 : 201, 'restart follows actual stored-account state');
+        if (!committed) eq((await verify(address)).status, 200, 'missing account can restart after create failure');
+      }
+      // A non-P2025 failure during legacy update must remain a 5xx, never generic 400.
+      const legacy = await createLegacy(); await resend(legacy.email);
+      const originalUpdate = prisma.user.update;
+      try {
+        prisma.user.update = (() => Promise.reject(new Error('Synthetic account update outage'))) as unknown as typeof originalUpdate;
+        eq((await verify(legacy.email)).status, 500, 'legacy infrastructure failure remains 5xx');
+      } finally { prisma.user.update = originalUpdate; }
+    });
     await scenario('O20', async () => {
       eq(f.isRedisReady(), !f.offline, 'expected Redis availability throughout OTP suite');
-      eq(outcomes.length, 17, 'all preceding OTP scenarios actually executed');
+      eq(outcomes.length, 19, 'all preceding OTP scenarios actually executed');
     });
   } finally {
     globalThis.fetch = realFetch;
