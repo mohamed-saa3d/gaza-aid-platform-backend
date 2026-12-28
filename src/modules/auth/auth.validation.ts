@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+// Registration and verification share an identity; normalize before format validation.
+const registrationEmail = z.string().trim().toLowerCase().pipe(z.email('Invalid email address'));
+
 export const registerSchema = z.object({
   body: z.object({
     name: z.string().trim().min(2, 'Name must be at least 2 characters'),
-    email: z.email('Invalid email address').trim().toLowerCase(),
+    email: registrationEmail,
     password: z.string().min(8, 'Password must be at least 8 characters'),
     image: z.string().trim().url('Invalid image URL').optional(),
   }),
@@ -18,14 +21,14 @@ export const loginSchema = z.object({
 
 export const verifyEmailSchema = z.object({
   body: z.object({
-    email: z.email('Invalid email address').trim().toLowerCase(),
+    email: registrationEmail,
     otp: z.string().trim().regex(/^[0-9]{6}$/, 'OTP must be a 6-digit number'),
   }),
 });
 
 export const resendOtpSchema = z.object({
   body: z.object({
-    email: z.email('Invalid email address').trim().toLowerCase(),
+    email: registrationEmail,
   }),
 });
 

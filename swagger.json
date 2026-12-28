@@ -2029,6 +2029,7 @@
           "Auth"
         ],
         "summary": "Request a verification code for a new donor",
+        "description": "Email is trimmed and lowercased before validation; dots and plus tags are retained. A pending registration stores the submitted data until verification. Restart registration after the pending request expires or exhausts its five attempts, subject to cooldown and IP limits.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2067,7 +2068,7 @@
         },
         "responses": {
           "201": {
-            "description": "Mail accepted by provider. Verify the code within 15 minutes to create the account.",
+            "description": "Mail accepted by provider; inbox delivery is unconfirmed. Returns data.redirectTo=/verify-otp. No User or login session is created yet. Verify within 15 minutes to create the donor.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2260,6 +2261,7 @@
           "Auth"
         ],
         "summary": "Verify a donor email address with a six-digit OTP",
+        "description": "Email is trimmed and lowercased before validation, retaining dots and plus tags. The code is single-use and bound to the email and verification purpose. Activation and login are separate operations.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2287,7 +2289,7 @@
         },
         "responses": {
           "200": {
-            "description": "Email verified successfully"
+            "description": "Returns data.user with safe donor profile fields. Creates or verifies the eligible donor once; does not start a session or set login cookies. A visitor identity cookie may still be set independently."
           },
           "400": {
             "description": "Invalid request or invalid or expired code"
@@ -2307,7 +2309,7 @@
           "Auth"
         ],
         "summary": "Resend an email verification OTP",
-        "description": "Replaces the pending verification code after a 60-second cooldown. Expired registrations must start again.",
+        "description": "Email is trimmed and lowercased before validation, retaining dots and plus tags. Replaces an eligible pending code after a 60-second cooldown with a new 15-minute version. New registrations that expired or exhausted five attempts must register again; resend cannot reconstruct missing signup data. Existing unverified, nondeleted accounts can request verification separately. Failed replacement delivery does not restore the previous code.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2330,7 +2332,7 @@
         },
         "responses": {
           "200": {
-            "description": "Generic acknowledgement. Inbox delivery is unconfirmed.",
+            "description": "Generic acknowledgement with data.redirectTo=/verify-otp; does not prove mail was sent or delivered. Unknown, verified or deleted accounts and expired or exhausted new registrations receive this response without sending when no eligible request exists. No account or login session is created.",
             "content": {
               "application/json": {
                 "schema": {

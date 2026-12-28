@@ -94,10 +94,18 @@ export const authService = {
       if (!user || user.id !== data.existingId || user.deletedAt || user.isEmailVerified) {
         throw new AppError('Invalid or expired code', 400);
       }
-      return prisma.user.update({
-        where: { id: user.id, email, isEmailVerified: false },
-        data: { isEmailVerified: true }, select: userSelect,
-      });
+      // Account eligibility may have changed since the lookup.
+      try {
+        return await prisma.user.update({
+          where: { id: user.id, email, isEmailVerified: false, ...notSoftDeleted },
+          data: { isEmailVerified: true }, select: userSelect,
+        });
+      } catch (error) {
+        if (isPrismaKnownRequestError(error, 'P2025')) {
+          throw new AppError('Invalid or expired code', 400);
+        }
+        throw error;
+      }
     }
     try {
       return await prisma.user.create({
