@@ -290,6 +290,34 @@ export async function runRegistrationOtp(f: Fixtures) {
         eq(await prisma.refreshSession.count({ where: { userId: user.id } }), 0, state + ' no session');
       }
     });
+    await scenario('O14', async () => {
+      for (let repeat = 0; repeat < 3; repeat++) {
+        const email = fresh();
+        const names = ['First pending donor', 'Second pending donor'];
+        const results = await Promise.all(names.map(name => register(email, { name })));
+        eq(results.map(x => x.status).sort(), [201, 429], 'competing registration one winner ' + repeat);
+        eq(messages(email), 1, 'one competing registration delivery');
+        const c = await required(email), data = JSON.parse(c.payload);
+        eq(data.name, names[results.findIndex(x => x.status === 201)], 'only winning data stored');
+        eq(await prisma.otpChallenge.count({ where: { key: c.key } }), 1, 'one pending row');
+        await age(email);
+        eq((await register(email, { name: 'Updated pending donor' })).status, 201, 'register after cooldown replaces pending data');
+        eq(JSON.parse((await required(email)).payload).name, 'Updated pending donor', 'replacement pending data retained');
+        eq((await verify(email)).status, 200, 'winning replacement activates');
+      }
+    });
+    await scenario('O15', async () => {
+      for (let repeat = 0; repeat < 3; repeat++) {
+        const email = await setup(), before = await required(email); await age(email);
+        const result = await Promise.all([resend(email), resend(email)]);
+        eq(result.map(x => x.status).sort(), [200, 429], 'competing resend one winner ' + repeat);
+        eq(messages(email), 2, 'only one replacement delivery');
+        const after = await required(email);
+        eq(after.nonce !== before.nonce, true, 'winner stored with new nonce');
+        eq(after.payload === before.payload, true, 'resend preserves data');
+        eq((await verify(email)).status, 200, 'winning resend remains consumable');
+      }
+    });
     const gate = () => {
       let open!: () => void, mark!: () => void;
       const released = new Promise<void>(resolve => { open = resolve; });
@@ -301,6 +329,42 @@ export async function runRegistrationOtp(f: Fixtures) {
         })]); } finally { clearTimeout(timer!); }
       } };
     };
+    await scenario('O16', async () => {
+      for (let repeat = 0; repeat < 3; repeat++) {
+        const email = await setup();
+        eq((await Promise.all([verify(email), verify(email)])).map(x => x.status).sort(), [200, 400], 'one concurrent activation ' + repeat);
+        eq(await prisma.user.count({ where: { email } }), 1, 'concurrent activation one account');
+        for (const first of ['verify','resend']) {
+          const address = await setup(); await age(address);
+          const oldCode = mail.get(address)!, before = await required(address), wait = gate();
+          const original = prisma.$runCommandRaw;
+          let held: Promise<number> | undefined, triggered = false;
+          try {
+            prisma.$runCommandRaw = (async (args: any) => {
+              const match = first === 'verify'
+                ? args.update === 'OtpChallenge' && args.updates[0].q.nonce === before.nonce
+                : args.findAndModify === 'OtpChallenge' && args.query.nonce === before.nonce;
+              if (match && !triggered) { triggered = true; wait.mark(); await wait.released; }
+              return original.call(prisma, args);
+            }) as typeof original;
+            held = first === 'verify' ? statusOf(() => authService.resendVerificationOtp(address))
+              : statusOf(() => authService.verifyEmail(address, oldCode));
+            await wait.reached();
+            eq(await (first === 'verify' ? statusOf(() => authService.verifyEmail(address, oldCode))
+              : statusOf(() => authService.resendVerificationOtp(address))), 200, first + ' deterministic winner');
+            wait.open(); eq(await held, first === 'verify' ? 429 : 400, 'stale competing operation fails');
+          } finally { wait.open(); if (held) await held; prisma.$runCommandRaw = original; }
+          eq(triggered, true, 'controlled ordering hook executed');
+          if (first === 'verify') {
+            eq(await record(address), null, 'late resend cannot recreate consumed nonce');
+            eq(await prisma.user.count({ where: { email: address } }), 1, 'one winner account');
+          } else {
+            eq((await required(address)).nonce !== before.nonce, true, 'old consumption leaves replacement intact');
+            eq((await verify(address)).status, 200, 'replacement can activate');
+          }
+        }
+      }
+    });
     await scenario('O17', async () => {
       const a = await setup(); let b = await setup();
       for (let tries = 0; mail.get(a) === mail.get(b) && tries < 10; tries++) b = await setup();
@@ -336,7 +400,7 @@ export async function runRegistrationOtp(f: Fixtures) {
     });
     await scenario('O20', async () => {
       eq(f.isRedisReady(), !f.offline, 'expected Redis availability throughout OTP suite');
-      eq(outcomes.length, 14, 'all preceding OTP scenarios actually executed');
+      eq(outcomes.length, 17, 'all preceding OTP scenarios actually executed');
     });
   } finally {
     globalThis.fetch = realFetch;
