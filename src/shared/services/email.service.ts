@@ -5,16 +5,20 @@ import { renderVerificationHtml, renderPasswordResetHtml } from './email/email.t
 // OTP mail is time-sensitive. Avoid queue retention and a dependency on a
 // long-running worker in the serverless API. Acceptance is not inbox delivery.
 async function send(to: string, subject: string, html: string) {
-  if (!env.RESEND_API_KEY) throw new AppError('Email service unavailable', 503);
+  const apiKey = env.RESEND_API_KEY?.trim();
+  if (!apiKey) {
+    console.warn('[OTP] Sending key not configured');
+    throw new AppError('Email service unavailable', 503);
+  }
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       signal: AbortSignal.timeout(10_000),
       headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, html }),
+      body: JSON.stringify({ from: env.VERIFICATION_FROM, to: [to], subject, html }),
     });
     const result = await response.json() as { id?: string };
     if (!response.ok || !result.id) {
