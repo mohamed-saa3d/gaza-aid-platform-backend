@@ -4,7 +4,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 
-const productionSender = 'Gaza Aid <noreply@alquds.abrdns.com>';
+const productionSender = 'Quds Relief Foundation <noreply@alquds.abrdns.com>';
+const previousSender = 'Gaza Aid <noreply@alquds.abrdns.com>';
 const custom = 'Signup <signup@example.org>';
 const sandbox = 'onboarding@resend.dev';
 const cases = [
@@ -12,6 +13,8 @@ const cases = [
   ['blank sender', 'production', '  ', productionSender],
   ['sandbox address', 'production', sandbox, productionSender],
   ['sandbox with name', 'production', 'Example <onboarding@RESEND.DEV>', productionSender],
+  ['previous project name', 'production', previousSender, productionSender],
+  ['preview keeps configured name', 'preview', previousSender, previousSender],
   ['custom sender', 'production', custom, custom],
   ['preview stays isolated', 'preview', sandbox, sandbox],
 ];
@@ -38,5 +41,14 @@ for (const [label, stage, sender, expected] of cases) {
     const message = JSON.parse(options.body);
     assert.equal(message.from, expected);
     assert.deepEqual(message.to, [recipient]);
+    assert.match(message.subject, /Quds Relief/);
+    assert.ok(!message.subject.includes('123456'));
+    assert.match(message.html, /مؤسسة قدس للإغاثة/);
+    assert.match(message.html, /Quds Relief Foundation/);
+    assert.match(message.html, /15 minutes/);
+    assert.match(message.html, /15 دقيقة/);
+    assert.match(message.html, /dir="ltr"[^>]*>123456</);
+    assert.equal(message.html.match(/123456/g)?.length, 1);
+    assert.doesNotMatch(message.html, /<a\b|<img\b|https?:/i);
   });
 }
