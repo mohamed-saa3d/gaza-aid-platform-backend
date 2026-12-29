@@ -32,7 +32,7 @@ async function send(to: string, subject: string, html: string) {
 
 export const emailService = {
   sendVerificationEmail: (to: string, otp: string) =>
-    send(to, 'Gaza Aid | Verify your email', renderVerificationHtml(otp)),
+    send(to, 'رمز تفعيل حسابك | Quds Relief verification code', renderVerificationHtml(otp)),
 
   async sendPasswordResetEmail(to: string, otp: string) {
     const { emailQueue, emailQueueEvents } = await import('../../queues/email.queue.js');

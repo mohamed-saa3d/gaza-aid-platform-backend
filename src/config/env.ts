@@ -25,7 +25,7 @@ const getRequired = (key: string): string => {
 // Preserve custom senders and keep previews on their own configuration.
 const emailFrom = process.env.EMAIL_FROM?.trim() || 'onboarding@resend.dev';
 const useProjectSender = process.env.VERCEL_ENV === 'production' &&
-  /@resend\.dev>?$/i.test(emailFrom);
+  (/@resend\.dev>?$/i.test(emailFrom) || emailFrom === 'Gaza Aid <noreply@alquds.abrdns.com>');
 
 export const env = {
   NODE_ENV: process.env.NODE_ENV ?? 'development',
@@ -39,7 +39,7 @@ export const env = {
   WEBHOOK_SIGNATURE_SECRET: getRequired('WEBHOOK_SIGNATURE_SECRET'),
   RESEND_API_KEY: process.env.RESEND_API_KEY,
   EMAIL_FROM: emailFrom,
-  VERIFICATION_FROM: useProjectSender ? 'Gaza Aid <noreply@alquds.abrdns.com>' : emailFrom,
+  VERIFICATION_FROM: useProjectSender ? 'Quds Relief Foundation <noreply@alquds.abrdns.com>' : emailFrom,
   FRONTEND_URL: process.env.FRONTEND_URL,
   ADMIN_PANEL_URL: process.env.ADMIN_PANEL_URL,
   ALLOWED_ORIGINS: (process.env.ALLOWED_ORIGINS ?? '')
