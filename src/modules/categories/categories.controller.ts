@@ -2,17 +2,9 @@ import type { RequestHandler } from 'express';
 import { categoriesService } from './categories.service';
 import { parseLimit, parsePage } from '../../shared/utils/pagination';
 import { redisService } from '../../shared/services/redis.service';
-import { CATEGORIES_CACHE_KEY, DEFAULT_CATEGORIES_LIMIT, DEFAULT_CATEGORIES_PAGE } from './categories.constants';
+import { DEFAULT_CATEGORIES_LIMIT, DEFAULT_CATEGORIES_PAGE } from './categories.constants';
 import type { CreateCategoryInput, UpdateCategoryInput } from './categories.types';
-import logger from '../../shared/utils/logger';
 
-const invalidateCategoriesCache = async (): Promise<void> => {
-  try {
-    await redisService.clearCachePattern(CATEGORIES_CACHE_KEY);
-  } catch (error) {
-    logger.error('[Redis] Failed to invalidate categories cache', error);
-  }
-};
 
 export const getAllCategories: RequestHandler = async (req, res, next) => {
   try {
@@ -58,8 +50,7 @@ export const getCategoryById = getCategory;
 export const createCategory: RequestHandler = async (req, res, next) => {
   try {
     const category = await categoriesService.createCategory(req.body as CreateCategoryInput);
-    await redisService.clearCache('categories');
-    await invalidateCategoriesCache();
+    await redisService.clearCache('categories', 'projects');
 
     res.status(201).json({
       success: true,
@@ -77,8 +68,7 @@ export const updateCategory: RequestHandler = async (req, res, next) => {
       req.params.id as string,
       req.body as UpdateCategoryInput,
     );
-    await redisService.clearCache('categories');
-    await invalidateCategoriesCache();
+    await redisService.clearCache('categories', 'projects');
 
     res.status(200).json({
       success: true,
@@ -115,17 +105,7 @@ export const deleteCategory: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    await redisService.clearCache('categories');
-    await invalidateCategoriesCache();
-    // The deleted category's projects were re-assigned, so cached project
-    // listings/details no longer match the database.
-    if (result.unassignedProjectCount > 0) {
-      try {
-        await redisService.clearCachePattern('projects*');
-      } catch (error) {
-        logger.error('[Redis] Failed to invalidate projects cache after category delete', error);
-      }
-    }
+    await redisService.clearCache('categories', 'projects');
 
     res.status(200).json({
       success: true,

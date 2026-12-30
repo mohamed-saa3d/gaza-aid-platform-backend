@@ -1,3 +1,4 @@
+import { cacheVersion } from '../services/redis.service';
 import type { RequestHandler } from 'express';
 import redis, { withRedisTimeout } from '../../config/redis.config';
 
@@ -11,7 +12,7 @@ export const useCache = (prefix: string, ttl: number): RequestHandler => async (
     return next();
   }
   try {
-    const key = prefix + ':v2:' + req.locale + ':' + req.originalUrl;
+    const key = prefix + ':v2:' + await cacheVersion(prefix) + ':' + req.locale + ':' + req.originalUrl;
     const pending = flights.get(key);
     if (pending) await withRedisTimeout(pending);
     const cached = await withRedisTimeout(redis.get(key));
