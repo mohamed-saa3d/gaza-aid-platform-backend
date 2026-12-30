@@ -304,8 +304,12 @@ async function run() {
       return result.cookies;
     };
     const donor = await post('/auth/login', credentials);
+    const otherDevice = await post('/auth/login', credentials);
+    check((await request('/users/profile', undefined, donor)).status, 200, 'reload with cookies alone');
     const renewed = await post('/auth/user/refresh', {}, donor);
     await post('/auth/user/logout', {}, renewed);
+    check((await request('/users/profile', undefined, otherDevice)).status, 200, 'second device survives logout');
+    await post('/auth/user/logout', {}, otherDevice);
     const manager = await post('/admin/login', admin);
     const rotated = await post('/admin/refresh', {}, manager);
     await post('/admin/logout', {}, rotated);
@@ -330,7 +334,7 @@ async function run() {
         disabledAdminRefresh,
       }),
     );
-    console.log('TOTAL', checks, 'SESSION cases 7');
+    console.log('TOTAL', checks, 'SESSION cases 9');
     server.close();
     await prisma.$disconnect();
     return;
