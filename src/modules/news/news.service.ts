@@ -25,6 +25,10 @@ const withLocalizedFields = <
 });
 
 export const newsService = {
+  async getNewsPublicId(id: string) {
+    const row = await prisma.news.findUnique({ where: { id }, select: { imgPublicId: true } });
+    return row?.imgPublicId;
+  },
   async getNewsList(page = 1, limit = 10, locale: ContentLocale = 'ar') {
     const [total, news] = await Promise.all([
       prisma.news.count(),
