@@ -2,85 +2,45 @@ import { prisma } from '../../shared/database/prisma';
 import { AppError } from '../../shared/errors/app-error';
 import type { RatingAggregate, RatingViewer, SubmitRatingInput } from './ratings.types';
 
+// Mongo unique indexes on nullable fields need type filters so unrelated
+// guest and account documents can coexist. Never drop duplicate legacy data.
+let ready: Promise<void> | undefined;
+export function ensureRatingIndexes() {
+  ready ??= prisma.$runCommandRaw({
+    createIndexes: 'PlatformRating',
+    indexes: [
+      { key: { userId: 1 }, unique: true, name: 'rating_user', partialFilterExpression: { userId: { $type: 'objectId' } } },
+      { key: { guestKey: 1 }, unique: true, name: 'rating_guest', partialFilterExpression: { guestKey: { $type: 'string' } } },
+    ],
+  }).then(result => {
+    if (result.ok !== 1 || result.writeConcernError) throw new Error();
+  }).catch(() => {
+    ready = undefined;
+    throw new AppError('Rating identities require review', 503);
+  });
+  return ready;
+}
+
 export const ratingsService = {
-  /**
-   * Records a rating for either an authenticated user or a guest.
-   *
-   * The identity slot is `userId` for authenticated visitors and a hashed
-   * `guestKey` for guests, and both are `@unique` in the schema. That gives:
-   *   - one rating per authenticated user (upsert semantics);
-   *   - one rating per guest visitor, without ever storing raw PII.
-   *
-   * Guests are looked up by `guestKey` and updated in place, so a returning
-   * visitor changes their rating rather than inflating the count.
-   */
   async submitRating(input: SubmitRatingInput, viewer: RatingViewer) {
-    const comment = input.comment?.trim() || null;
-
-    if (viewer.userId) {
-      // Guard against a `userId` that does not exist in the User collection (a
-      // stale token, or a principal from another collection). Prisma would
-      // otherwise throw P2025 on the nested connect and surface a 500; falling
-      // back to the guest identity keeps the endpoint working and still records
-      // exactly one rating for this visitor.
-      const userExists = await prisma.user.findUnique({
-        where: { id: viewer.userId },
-        select: { id: true },
+    const { userId, guestKey } = viewer;
+    if (!userId && !guestKey) throw new AppError('Missing rating identity', 400);
+    await ensureRatingIndexes();
+    const identity = userId ? { userId } : { guestKey: guestKey! };
+    const data = { value: input.value, comment: input.comment?.trim() || null };
+    const update = (id: string) => prisma.platformRating.update({ where: { id }, data });
+    const existing = await prisma.platformRating.findFirst({ where: identity, select: { id: true } });
+    if (existing) return { ...await update(existing.id), updated: true };
+    try {
+      const rating = await prisma.platformRating.create({
+        data: userId ? { ...data, user: { connect: { id: userId } } } : { ...data, guestKey },
       });
-
-      if (!userExists && viewer.guestKey) {
-        const existing = await prisma.platformRating.findFirst({ where: { guestKey: viewer.guestKey } });
-        if (existing) {
-          return prisma.platformRating.update({
-            where: { id: existing.id },
-            data: { value: input.value, comment },
-          });
-        }
-        return prisma.platformRating.create({
-          data: { guestKey: viewer.guestKey, value: input.value, comment },
-        });
-      }
-
-      if (!userExists) {
-        throw new AppError('A rating identity could not be established', 400);
-      }
-
-      const existingUserRating = await prisma.platformRating.findFirst({ where: { userId: viewer.userId } });
-      if (existingUserRating) {
-        return prisma.platformRating.update({
-          where: { id: existingUserRating.id },
-          data: { value: input.value, comment },
-        });
-      }
-      return prisma.platformRating.create({
-        data: {
-          user: { connect: { id: viewer.userId } },
-          value: input.value,
-          comment,
-        },
-      });
+      return { ...rating, updated: false };
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'P2002') throw error;
+      const winner = await prisma.platformRating.findFirstOrThrow({ where: identity, select: { id: true } });
+      return { ...await update(winner.id), updated: true };
     }
-
-    if (viewer.guestKey) {
-      const existingGuestRating = await prisma.platformRating.findFirst({ where: { guestKey: viewer.guestKey } });
-      if (existingGuestRating) {
-        return prisma.platformRating.update({
-          where: { id: existingGuestRating.id },
-          data: { value: input.value, comment },
-        });
-      }
-      return prisma.platformRating.create({
-        data: {
-          guestKey: viewer.guestKey,
-          value: input.value,
-          comment,
-        },
-      });
-    }
-
-    // Unreachable in practice: the controller always supplies one of the two
-    // identities. Kept as an explicit guard rather than an implicit assumption.
-    throw new AppError('A rating identity could not be established', 400);
   },
 
   /**

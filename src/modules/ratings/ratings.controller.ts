@@ -51,7 +51,7 @@ export const submitRating: RequestHandler = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: aggregate.totalRatings > 1 ? messages.alreadyRated(locale) : messages.submit(locale),
+      message: rating.updated ? messages.alreadyRated(locale) : messages.submit(locale),
       data: {
         // Only the viewer's own score is echoed back — never the internal id,
         // the guest key, or any other visitor's data.
