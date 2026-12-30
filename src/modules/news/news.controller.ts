@@ -87,6 +87,7 @@ export const updateNews: RequestHandler = async (req, res, next) => {
 
     const payload: any = { ...req.body };
 
+    if (!req.file && !Object.keys(req.body).length) throw new AppError('At least one field must be provided', 400);
     let previousPublicId: string | null = null;
     if (req.file && (req.file as any).buffer) {
       // Upload the new image first. Deleting the old asset before the new one
