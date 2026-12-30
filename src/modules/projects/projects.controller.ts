@@ -1,3 +1,4 @@
+import { parsePage, parseLimit } from '../../shared/utils/pagination';
 import type { ParsedQs } from 'qs';
 import type { RequestHandler } from 'express';
 import { ProjectStatus } from '@prisma/client';
@@ -16,16 +17,6 @@ const getStringValue = (value: string | string[] | ParsedQs | ParsedQs[] | (stri
   return Array.isArray(value) ? String(value[0]) : String(value);
 };
 
-const toNumber = (value: string | string[] | ParsedQs | ParsedQs[] | (string | ParsedQs)[] | undefined, fallback: number): number => {
-  const stringValue = getStringValue(value);
-
-  if (!stringValue) {
-    return fallback;
-  }
-
-  const parsed = Number(stringValue);
-  return Number.isNaN(parsed) || parsed <= 0 ? fallback : parsed;
-};
 
 const parseStatus = (value: string | string[] | ParsedQs | ParsedQs[] | (string | ParsedQs)[] | undefined): ProjectStatus | 'ALL' | undefined => {
   const statusValue = getStringValue(value);
@@ -62,8 +53,8 @@ const parseCategoryId = (value: string | string[] | ParsedQs | ParsedQs[] | (str
 
 export const getProjects: RequestHandler = async (req, res, next) => {
   try {
-    const page = toNumber(req.query.page, 1);
-    const limit = toNumber(req.query.limit, 10);
+    const page = parsePage(req.query.page, 1);
+    const limit = parseLimit(req.query.limit, 10);
     const status = parseStatus(req.query.status);
     const categoryId = parseCategoryId(req.query.categoryId);
     const urgentParam = getStringValue(req.query.urgent);
@@ -203,7 +194,7 @@ export const getProjectStats: RequestHandler = async (_req, res, next) => {
 
 export const getProjectHistory: RequestHandler = async (req, res, next) => {
   try {
-    const months = toNumber(req.query.months, 12);
+    const months = parseLimit(req.query.months, 12);
     const history = await projectsService.getProjectHistory(months);
 
     res.status(200).json({

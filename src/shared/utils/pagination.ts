@@ -1,39 +1,12 @@
-import type { ParsedQs } from 'qs';
+import { AppError } from '../errors/app-error';
 
-const getStringValue = (
-  value: string | string[] | ParsedQs | ParsedQs[] | (string | ParsedQs)[] | undefined,
-): string | undefined => {
-  if (!value) {
-    return undefined;
+function positive(value: unknown, fallback: number, max: number, name: string) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || Number(value) > max) {
+    throw new AppError(`Invalid ${name}. Expected an integer from 1 to ${max}`, 400);
   }
+  return Number(value);
+}
 
-  return Array.isArray(value) ? String(value[0]) : String(value);
-};
-
-export const parsePage = (
-  value: string | string[] | ParsedQs | ParsedQs[] | (string | ParsedQs)[] | undefined,
-  fallback = 1,
-): number => {
-  const stringValue = getStringValue(value);
-
-  if (!stringValue) {
-    return fallback;
-  }
-
-  const parsed = Number(stringValue);
-  return Number.isNaN(parsed) || parsed <= 0 ? fallback : parsed;
-};
-
-export const parseLimit = (
-  value: string | string[] | ParsedQs | ParsedQs[] | (string | ParsedQs)[] | undefined,
-  fallback = 10,
-): number => {
-  const stringValue = getStringValue(value);
-
-  if (!stringValue) {
-    return fallback;
-  }
-
-  const parsed = Number(stringValue);
-  return Number.isNaN(parsed) || parsed <= 0 ? fallback : parsed;
-};
+export const parsePage = (value: unknown, fallback = 1) => positive(value, fallback, 100000, 'page');
+export const parseLimit = (value: unknown, fallback = 10) => positive(value, fallback, 100, 'limit');

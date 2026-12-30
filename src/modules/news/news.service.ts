@@ -29,7 +29,7 @@ export const newsService = {
     const [total, news] = await Promise.all([
       prisma.news.count(),
       prisma.news.findMany({
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: newsSelect,

@@ -76,7 +76,7 @@ export const projectsService = {
       prisma.project.count({ where }),
       prisma.project.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: projectSelect,
