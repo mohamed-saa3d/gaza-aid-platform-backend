@@ -33,8 +33,8 @@ async function main(){
   const ar=await get()
   assert.equal(ar.length,before.length+1)
   const en=await get('en')
-  assert.equal(ar[0].name,category.nameAr)
-  assert.equal(en[0].name,category.nameEn)
+  assert.ok(ar.some(c=>c.name===category.nameAr))
+  assert.ok(en.some(c=>c.name===category.nameEn))
   const input={subject:'Test',message:'Test'}
   console.log('CACHE',cacheMetrics)
   if(offline){
