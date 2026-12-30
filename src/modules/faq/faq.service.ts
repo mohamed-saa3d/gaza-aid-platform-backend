@@ -42,7 +42,7 @@ export const faqService = {
 
   async getFaqById(id: string, locale: ContentLocale = 'ar') {
     const faq = await prisma.fAQ.findUnique({
-      where: { id },
+      where: { id, isActive: true },
       select: faqSelect,
     });
 

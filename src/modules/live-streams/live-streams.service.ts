@@ -34,7 +34,7 @@ export const liveStreamsService = {
 
   async getLiveStreamById(id: string, locale: ContentLocale = 'ar') {
     const liveStream = await prisma.liveStream.findUnique({
-      where: { id },
+      where: { id, isActive: true },
       select: liveStreamSelect,
     });
 
