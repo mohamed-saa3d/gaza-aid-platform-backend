@@ -150,7 +150,7 @@ export const authService = {
     const password = await bcrypt.hash(newPassword, 12);
     return prisma.$transaction(async tx => {
       const updated = await tx.user.updateMany({
-        where: { id: userId, password: previous, ...notSoftDeleted },
+        where: { id: userId, password: previous, isEmailVerified: true, ...notSoftDeleted },
         data: { password },
       });
       if (updated.count !== 1) throw new AppError('Account changed, please retry', 409);

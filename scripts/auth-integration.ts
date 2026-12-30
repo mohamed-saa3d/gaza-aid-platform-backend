@@ -374,6 +374,7 @@ async function run() {
   check((await refresh(rotated.cookies)).status, 401, 'refresh after logout denied');
   check((await refresh('userRefreshToken=invalid')).status, 401, 'invalid token returns 401');
   const active = await request('/auth/login', credentials);
+  const secondDevice = await request('/auth/login', credentials);
   check((await request('/auth/forgot-password', { email })).status, 200, 'recovery requested');
   const reset = { email, otp: mail.get(email)!, newPassword: randomUUID() };
   check(
@@ -384,6 +385,7 @@ async function run() {
   check((await request('/auth/reset-password', reset)).status, 200, 'reset success');
   check((await request('/auth/reset-password', reset)).status, 400, 'reset replay denied');
   check((await refresh(active.cookies)).status, 401, 'reset invalidates session');
+  check((await refresh(secondDevice.cookies)).status, 401, 'reset invalidates other devices');
   check((await request('/auth/login', credentials)).status, 401, 'old password rejected');
   let current = reset.newPassword;
   for (const route of ['/auth/change-password', '/users/change-password']) {
