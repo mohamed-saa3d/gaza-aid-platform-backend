@@ -51,6 +51,14 @@ async function main() {
   const detail=await projectsService.getProjectById(project.id)
   assert.ok(detail.completedAt)
   assert.equal((await projectsService.getProjects(1,100)).data.find(p=>p.id===project.id).completedAt.getTime(),detail.completedAt.getTime())
+  const { donationsService }=require("../dist/modules/donations/donations.service")
+  const projectPath="/projects/"+project.id
+  assert.equal((await request(projectPath,200)).data.collectedAmount,0)
+  const donation=await db.donation.create({data:{projectId:project.id,amount:1,currency:"USD"}})
+  const event={donationId:donation.id,transactionId:randomUUID()}
+  await donationsService.handlePaymentWebhook(event)
+  await donationsService.handlePaymentWebhook(event)
+  assert.equal((await request(projectPath,200)).data.collectedAmount,1)
   const removed=[]
   cloud.deleteImage=async id=>removed.push(id)
   const avatar=async (status,size=10)=>{

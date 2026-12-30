@@ -1,3 +1,4 @@
+import { redisService } from '../../shared/services/redis.service';
 import { DonationStatus } from '@prisma/client';
 import { prisma } from '../../shared/database/prisma';
 import { AppError } from '../../shared/errors/app-error';
@@ -92,6 +93,7 @@ export const donationsService = {
       return result;
     }
 
+    await redisService.clearCache("projects");
     return result;
   },
 
