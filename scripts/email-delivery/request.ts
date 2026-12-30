@@ -46,9 +46,9 @@ export function verifyRequest(record: ReturnType<typeof intercept>, check: Check
   check(mail.from === 'sender@example.test', 'sender');
   check(Array.isArray(mail.to) && mail.to.length === 1 && mail.to[0] === recipient, 'single recipient');
   check(!mail.cc && !mail.bcc, 'no additional recipients');
-  check(mail.subject === 'Gaza Aid | Verify your email', 'subject');
-  check(typeof mail.html === 'string' && mail.html.includes('Verify your email'), 'verification purpose');
-  check(mail.html.includes('Your verification OTP is:'), 'verification label');
+  check(mail.subject === 'رمز تفعيل حسابك | Quds Relief verification code', 'subject');
+  check(typeof mail.html === 'string' && mail.html.includes('verification page'), 'verification purpose');
+  check(mail.html.includes('رمز'), 'verification label');
   check(mail.html.includes('>' + code + '<'), 'verification code');
-  check(mail.html.includes('expires in 15 minutes'), 'expiry');
+  check(mail.html.includes('within 15 minutes'), 'expiry');
 }
