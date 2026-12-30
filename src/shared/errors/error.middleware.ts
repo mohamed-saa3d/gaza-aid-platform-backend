@@ -30,7 +30,13 @@ export const errorMiddleware: ErrorRequestHandler = (error, _req, res, _next) =>
     return;
   }
 
-  console.error(error);
+  if (error?.type === 'entity.parse.failed' || error?.type === 'entity.too.large') {
+    const large = error.type === 'entity.too.large';
+    res.status(large ? 413 : 400).json({ success: false, message: large ? 'Payload too large' : 'Invalid JSON' });
+    return;
+  }
+
+  console.error('Unhandled request failure', { type: error?.name ?? 'Unknown' });
 
   res.status(500).json({
     success: false,

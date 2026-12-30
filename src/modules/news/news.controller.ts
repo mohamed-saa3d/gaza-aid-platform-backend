@@ -2,7 +2,7 @@ import type { ParsedQs } from 'qs';
 import type { RequestHandler } from 'express';
 import { AppError } from '../../shared/errors/app-error';
 import { newsService } from './news.service';
-import { cloudinaryService } from '../../shared/services/cloudinary.service';
+import { cloudinaryService, discardUnusedImage } from '../../shared/services/cloudinary.service';
 import { redisService } from '../../shared/services/redis.service';
 import logger from '../../shared/utils/logger';
 import { isMongoObjectId } from '../../shared/utils/object-id';
@@ -45,16 +45,19 @@ export const getNews: RequestHandler = async (req, res, next) => {
 };
 
 export const createNews: RequestHandler = async (req, res, next) => {
+  let uploaded: string | undefined;
   try {
     const payload: any = { ...req.body };
 
     if (req.file && (req.file as any).buffer) {
       const uploadResult = await cloudinaryService.uploadImageStream((req.file as any).buffer, 'qaza/news');
+      uploaded = uploadResult.public_id;
       payload.imageUrl = uploadResult.secure_url;
       payload.imgPublicId = uploadResult.public_id;
     }
 
     const news = await newsService.createNews(payload);
+    uploaded = undefined;
 
     try {
       await redisService.clearCache('news');
@@ -68,11 +71,13 @@ export const createNews: RequestHandler = async (req, res, next) => {
       data: news,
     });
   } catch (error) {
+    await discardUnusedImage(uploaded);
     next(error);
   }
 };
 
 export const updateNews: RequestHandler = async (req, res, next) => {
+  let uploaded: string | undefined;
   try {
     const id = String(req.params.id);
 
@@ -88,15 +93,16 @@ export const updateNews: RequestHandler = async (req, res, next) => {
       // exists leaves the DB pointing at a URL that no longer resolves if the
       // upload fails.
       const uploadResult = await cloudinaryService.uploadImageStream((req.file as any).buffer, 'qaza/news');
+      uploaded = uploadResult.public_id;
       payload.imageUrl = uploadResult.secure_url;
       payload.imgPublicId = uploadResult.public_id;
 
       // Remember the old public id; it is only removed once the DB write succeeds.
-      const existing = await newsService.getNewsById(id);
-      previousPublicId = (existing as any)?.imgPublicId ?? null;
+      previousPublicId = await newsService.getNewsPublicId(id);
     }
 
-    const news = await newsService.updateNews({ id, ...payload });
+    const news = await newsService.updateNews({ ...payload, id });
+    uploaded = undefined;
 
     // Invalidate BEFORE the Cloudinary cleanup below. The DB write is what public
     // readers see; the old asset removal is housekeeping. Awaiting Cloudinary
@@ -109,7 +115,7 @@ export const updateNews: RequestHandler = async (req, res, next) => {
 
     if (previousPublicId) {
       try {
-        await cloudinaryService.deleteImage(previousPublicId);
+        await discardUnusedImage(previousPublicId);
       } catch (err) {
         logger.warn('Failed to delete previous Cloudinary image for news', err);
       }
@@ -121,6 +127,7 @@ export const updateNews: RequestHandler = async (req, res, next) => {
       data: news,
     });
   } catch (error) {
+    await discardUnusedImage(uploaded);
     next(error);
   }
 };

@@ -89,8 +89,9 @@ export const usersService = {
     });
   },
 
-  getUserDonations(userId: string) {
+  getUserDonations(userId: string, page = 1, limit = 100) {
     return prisma.donation.findMany({
+      skip: (page - 1) * limit, take: limit,
       where: { userId },
       orderBy: {
         createdAt: 'desc',

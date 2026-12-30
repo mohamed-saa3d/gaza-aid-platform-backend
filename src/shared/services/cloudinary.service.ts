@@ -31,3 +31,21 @@ export const cloudinaryService = {
     return match[1];
   },
 };
+
+// Delete only assets unreferenced after the database write. If the database
+// cannot confirm the outcome, leave the asset available for reconciliation.
+export async function discardUnusedImage(id?: string | null) {
+  if (!id) return;
+  try {
+    const { prisma } = await import('../database/prisma.js');
+    const select = { id: true };
+    const refs = await Promise.all([
+      prisma.project.findFirst({ where: { imgPublicId: id }, select }),
+      prisma.news.findFirst({ where: { imgPublicId: id }, select }),
+      prisma.user.findFirst({ where: { avatarPublicId: id }, select }),
+    ]);
+    if (!refs.some(Boolean)) await cloudinaryService.deleteImage(id);
+  } catch {
+    console.warn('Image cleanup deferred');
+  }
+}

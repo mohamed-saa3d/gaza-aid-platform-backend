@@ -1,8 +1,9 @@
+import { parsePage, parseLimit } from '../../shared/utils/pagination';
 import type { ParsedQs } from 'qs';
 import type { RequestHandler } from 'express';
 import { ProjectStatus } from '@prisma/client';
 import { projectsService } from './projects.service';
-import { cloudinaryService } from '../../shared/services/cloudinary.service';
+import { cloudinaryService, discardUnusedImage } from '../../shared/services/cloudinary.service';
 import { redisService } from '../../shared/services/redis.service';
 import logger from '../../shared/utils/logger';
 import { AppError } from '../../shared/errors/app-error';
@@ -16,16 +17,6 @@ const getStringValue = (value: string | string[] | ParsedQs | ParsedQs[] | (stri
   return Array.isArray(value) ? String(value[0]) : String(value);
 };
 
-const toNumber = (value: string | string[] | ParsedQs | ParsedQs[] | (string | ParsedQs)[] | undefined, fallback: number): number => {
-  const stringValue = getStringValue(value);
-
-  if (!stringValue) {
-    return fallback;
-  }
-
-  const parsed = Number(stringValue);
-  return Number.isNaN(parsed) || parsed <= 0 ? fallback : parsed;
-};
 
 const parseStatus = (value: string | string[] | ParsedQs | ParsedQs[] | (string | ParsedQs)[] | undefined): ProjectStatus | 'ALL' | undefined => {
   const statusValue = getStringValue(value);
@@ -62,8 +53,8 @@ const parseCategoryId = (value: string | string[] | ParsedQs | ParsedQs[] | (str
 
 export const getProjects: RequestHandler = async (req, res, next) => {
   try {
-    const page = toNumber(req.query.page, 1);
-    const limit = toNumber(req.query.limit, 10);
+    const page = parsePage(req.query.page, 1);
+    const limit = parseLimit(req.query.limit, 10);
     const status = parseStatus(req.query.status);
     const categoryId = parseCategoryId(req.query.categoryId);
     const urgentParam = getStringValue(req.query.urgent);
@@ -108,17 +99,20 @@ export const getProject: RequestHandler = async (req, res, next) => {
 };
 
 export const createProject: RequestHandler = async (req, res, next) => {
+  let uploaded: string | undefined;
   try {
     const { collectedAmount, raisedAmount, ...projectPayload } = req.body as any;
 
     // handle file upload if present
     if (req.file && req.file.buffer) {
       const uploadResult = await cloudinaryService.uploadImageStream(req.file.buffer, 'qaza/projects');
+      uploaded = uploadResult.public_id;
       projectPayload.imgUrl = uploadResult.secure_url;
       projectPayload.imgPublicId = uploadResult.public_id;
     }
 
     const project = await projectsService.createProject(projectPayload);
+    uploaded = undefined;
 
     // hard clear public project cache entries immediately after create
     try {
@@ -133,11 +127,13 @@ export const createProject: RequestHandler = async (req, res, next) => {
       data: project,
     });
   } catch (error) {
+    await discardUnusedImage(uploaded);
     next(error);
   }
 };
 
 export const updateProject: RequestHandler = async (req, res, next) => {
+  let uploaded: string | undefined;
   try {
     const id = String(req.params.id);
 
@@ -153,6 +149,7 @@ export const updateProject: RequestHandler = async (req, res, next) => {
       // exists leaves the DB pointing at a URL that no longer resolves if the
       // upload fails.
       const uploadResult = await cloudinaryService.uploadImageStream(req.file.buffer, 'qaza/projects');
+      uploaded = uploadResult.public_id;
       projectPayload.imgUrl = uploadResult.secure_url;
       projectPayload.imgPublicId = uploadResult.public_id;
 
@@ -160,11 +157,12 @@ export const updateProject: RequestHandler = async (req, res, next) => {
       previousPublicId = await projectsService.getProjectPublicId(id);
     }
 
-    const project = await projectsService.updateProject({ id, ...projectPayload });
+    const project = await projectsService.updateProject({ ...projectPayload, id });
+    uploaded = undefined;
 
     if (previousPublicId) {
       try {
-        await cloudinaryService.deleteImage(previousPublicId);
+        await discardUnusedImage(previousPublicId);
       } catch (err) {
         logger.warn('Failed to delete previous Cloudinary image', err);
       }
@@ -183,6 +181,7 @@ export const updateProject: RequestHandler = async (req, res, next) => {
       data: project,
     });
   } catch (error) {
+    await discardUnusedImage(uploaded);
     next(error);
   }
 };
@@ -203,7 +202,7 @@ export const getProjectStats: RequestHandler = async (_req, res, next) => {
 
 export const getProjectHistory: RequestHandler = async (req, res, next) => {
   try {
-    const months = toNumber(req.query.months, 12);
+    const months = parseLimit(req.query.months, 12);
     const history = await projectsService.getProjectHistory(months);
 
     res.status(200).json({
