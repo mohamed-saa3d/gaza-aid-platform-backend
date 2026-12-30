@@ -124,7 +124,7 @@ export const getAllUsers: RequestHandler = async (req, res, next) => {
 
 export const getUserDonations: RequestHandler = async (req, res, next) => {
   try {
-    const donations = await usersService.getUserDonations(getAuthenticatedUserId(req));
+    const donations = await usersService.getUserDonations(getAuthenticatedUserId(req), parsePage(req.query.page), parseLimit(req.query.limit, 100));
 
     res.status(200).json({
       success: true,
