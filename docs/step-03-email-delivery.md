@@ -1,6 +1,8 @@
 # Step 03 · Verification email delivery
 
-**Partial.** The provider contract and local regressions were tested. Neither mailbox delivery nor activation from a real message has been established.
+**30 December 2026** · The owner confirmed receipt and activation of two accounts on independent mailboxes. The branch integrates the production sender and bilingual template from main. Local synthetic verification passed for both addresses including replay rejection. No live messages were sent by the reviewer. Provider events, latency, folder placement and the precise deployed revision for each live attempt remain unmeasured.
+
+The original review below describes the earlier draft. See [current evidence](steps-00-23.md).
 
 ## What changed
 
@@ -59,13 +61,13 @@ Dependency installation exited 0. Build and inventory exited 0 before and after.
 | D03–D05, D07–D09, E08–E10 | Pending live process settings, authorized inbox access and prior-attempt reconciliation. Historical provider 401 and API 502 are not a current diagnosis. |
 | D12, E11–E12 | Local results above. Track protected branch, preview and review status on the draft PR for the current SHA. |
 
-## Live evidence still required
+## Earlier live test protocol and evidence gaps
 
 Use separate temporary local services and the actual register handler. Confirm a restricted sender key, verified domain, free quota and ownership of two distinct inboxes before any send. Check for prior attempts first. Complete A before B. Record each attempt separately with anonymous labels.
 
 | Inbox | Register | Accepted | Provider event | Folder | API time | First observed | Activation time | Verify | Replay | Login/profile |
 |---|---|---|---|---|---|---|---|---|---|---|
-| A | Pending | — | — | — | — | — | — | — | — | — |
-| B | Pending | — | — | — | — | — | — | — | — | — |
+| A | Owner confirmed activation | — | — | — | — | — | — | — | — | — |
+| B | Owner confirmed activation | — | — | — | — | — | — | — | — | — |
 
 Verify one pending challenge and no user before activation. Use only the newly received code. Confirm one verified donor and no automatic session, replay rejection, then separate login, matching profile and logout. Separate spam from inbox placement. First observation is an upper bound. Do not infer receipt from provider acceptance or calculate percentiles for two messages.
