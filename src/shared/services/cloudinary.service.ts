@@ -20,7 +20,10 @@ export const cloudinaryService = {
 
   deleteImage: async (publicId: string) => {
     if (!publicId) return null;
-    return cloudinary.uploader.destroy(publicId, { timeout: 10000 });
+    const timeout = new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error("Image cleanup timeout")), 10000).unref();
+    });
+    return Promise.race([cloudinary.uploader.destroy(publicId), timeout]);
   },
 
   extractPublicIdFromUrl: (url: string): string | null => {
