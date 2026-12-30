@@ -9,4 +9,5 @@ model News {
   detailsUrl    String?
   isUrgent      Boolean  @default(false)
   createdAt     DateTime @default(now())
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
 }

@@ -42,5 +42,5 @@ model Project {
 
   @@index([status])
   @@index([isUrgent])
-  @@index([createdAt])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
