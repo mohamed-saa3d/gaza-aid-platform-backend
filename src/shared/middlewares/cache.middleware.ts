@@ -1,83 +1,52 @@
+import { cacheVersion } from '../services/redis.service';
 import type { RequestHandler } from 'express';
-import redisClient, { withRedisTimeout } from '../../config/redis.config';
-import logger from '../utils/logger';
+import redis, { withRedisTimeout } from '../../config/redis.config';
 
-const inFlightRequests = new Map<string, Promise<void>>();
+export const cacheMetrics = { hits: 0, misses: 0, bypass: 0, writeFailures: 0 };
+const flights = new Map<string, Promise<void>>();
 
-export const useCache = (prefix: string, ttlSeconds: number): RequestHandler => {
-  return async (req, res, next) => {
-    const key = `${prefix}:${req.originalUrl}`;
-
-    try {
-      if (!redisClient || !redisClient.isReady) {
-        return next();
-      }
-
-      const cached = await withRedisTimeout(redisClient.get(key));
-
-      if (cached) {
-        const body = JSON.parse(cached);
-        res.status(200).json(body);
-        return;
-      }
-
-      const inFlight = inFlightRequests.get(key);
-
-      if (inFlight) {
-        await inFlight;
-        const coalescedCached = await withRedisTimeout(redisClient.get(key));
-
-        if (coalescedCached) {
-          res.status(200).json(JSON.parse(coalescedCached));
-          return;
-        }
-      }
-
-      let resolveFlight!: () => void;
-      const flight = new Promise<void>((resolve) => {
-        resolveFlight = resolve;
-      });
-      inFlightRequests.set(key, flight);
-
-      // hijack res.json to save response into cache
-      const originalJson = res.json.bind(res);
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      res.json = (body: any) => {
-        try {
-          if (redisClient && redisClient.isReady) {
-            // fire-and-forget so we don't block the response
-            // @ts-ignore - setEx returns a promise
-            redisClient
-              .setEx(key, ttlSeconds, JSON.stringify(body))
-              .catch((err: unknown) => logger.warn('Failed to set cache for', key, err))
-              .finally(() => resolveFlight());
-          } else {
-            resolveFlight();
-          }
-        } catch (err) {
-          logger.warn('Failed to set cache for', key, err);
-          resolveFlight();
-        }
-
-        return originalJson(body);
-      };
-
-      res.once('close', () => {
-        resolveFlight();
-        inFlightRequests.delete(key);
-      });
-      res.once('finish', () => {
-        inFlightRequests.delete(key);
-      });
-
-      next();
-    } catch (err) {
-      // fail-safe: log and continue to DB
-      logger.warn('Cache middleware error', err);
-      return next();
+export const useCache = (prefix: string, ttl: number): RequestHandler => async (req, res, next) => {
+  res.vary('X-Locale').vary('Accept-Language');
+  if (!redis.isReady) {
+    cacheMetrics.bypass++;
+    return next();
+  }
+  try {
+    const key = prefix + ':v2:' + await cacheVersion(prefix) + ':' + req.locale + ':' + req.originalUrl;
+    const pending = flights.get(key);
+    if (pending) await withRedisTimeout(pending);
+    const cached = await withRedisTimeout(redis.get(key));
+    if (cached) {
+      const body = JSON.parse(cached);
+      cacheMetrics.hits++;
+      res.json(body);
+      return;
     }
-  };
+    cacheMetrics.misses++;
+    if (flights.has(key) || res.destroyed) return next();
+    let release!: () => void;
+    const flight = new Promise<void>(resolve => { release = resolve; });
+    flights.set(key, flight);
+    const done = () => {
+      if (flights.get(key) === flight) flights.delete(key);
+      release();
+    };
+    let writing = false;
+    res.once('close', () => { if (!writing) done(); });
+    res.once('finish', () => { if (!writing) done(); });
+    const json = res.json.bind(res);
+    res.json = body => {
+      if (res.statusCode === 200 && body?.success === true && redis.isReady) {
+        writing = true;
+        void withRedisTimeout(redis.setEx(key, Math.min(ttl, 60), JSON.stringify(body)))
+          .catch(() => { cacheMetrics.writeFailures++; }).finally(done);
+      } else done();
+      return json(body);
+    };
+  } catch {
+    cacheMetrics.bypass++;
+  }
+  next();
 };
 
 export default useCache;
