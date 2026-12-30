@@ -1,7 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../shared/database/prisma';
 import { isPrismaKnownRequestError } from '../../shared/utils/prisma-error';
-import { broadcastQueue } from '../../queues/broadcast.queue';
+import { createHash } from 'node:crypto';
+import { AppError } from '../../shared/errors/app-error';
+import { withRedisTimeout, isRedisReady } from '../../config/redis.config';
 import type {
   BroadcastMessageInput,
   GetAllSubscribersInput,
@@ -62,8 +64,23 @@ export const subscribersService = {
     });
   },
 
-  async broadcastMessage(input: BroadcastMessageInput) {
-    const job = await broadcastQueue.add('subscriber-broadcast', input);
+  async broadcastMessage(input: BroadcastMessageInput, key?: string) {
+    if (key !== undefined && !/^[a-zA-Z0-9_-]{8,128}$/.test(key)) {
+      throw new AppError('Invalid Idempotency-Key', 400);
+    }
+    if (!isRedisReady()) throw new AppError('Broadcast queue unavailable', 503);
+    const payload = JSON.stringify([input.subject, input.message]);
+    const jobId = createHash('sha256').update(key ? 'key/' + key : 'body/' + payload).digest('hex');
+    const { broadcastQueue } = await import('../../queues/broadcast.queue.js');
+    const job = await withRedisTimeout((async () => {
+      await broadcastQueue.waitUntilReady();
+      await broadcastQueue.add('campaign-v2', input, { jobId });
+      return broadcastQueue.getJob(jobId);
+    })()).catch(() => null);
+    if (!job) throw new AppError('Broadcast queue unavailable', 503);
+    if (job.data.subject !== input.subject || job.data.message !== input.message) {
+      throw new AppError('Idempotency-Key already used for another message', 409);
+    }
 
     return {
       jobId: job.id,

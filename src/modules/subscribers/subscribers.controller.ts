@@ -49,7 +49,7 @@ export const getAllSubscribers: RequestHandler = async (req, res, next) => {
 
 export const broadcastMessage: RequestHandler = async (req, res, next) => {
   try {
-    const result = await subscribersService.broadcastMessage(req.body);
+    const result = await subscribersService.broadcastMessage(req.body, req.get('Idempotency-Key'));
 
     res.status(200).json({
       success: true,

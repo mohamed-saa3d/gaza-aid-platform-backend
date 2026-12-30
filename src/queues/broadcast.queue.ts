@@ -7,11 +7,11 @@ export type BroadcastJobData = {
 };
 
 export const broadcastQueue = new Queue<BroadcastJobData>('broadcast', {
-  connection: bullmqConnection,
+  connection: { ...bullmqConnection, enableOfflineQueue: false, maxRetriesPerRequest: 1 },
   defaultJobOptions: {
     attempts: 3,
     backoff: { type: 'exponential', delay: 2000 },
-    removeOnComplete: 1000,
-    removeOnFail: 5000,
+    removeOnComplete: { age: 86400 },
+    removeOnFail: { age: 86400 },
   },
-});
+});broadcastQueue.on('error', () => console.warn('Broadcast queue unavailable'));
