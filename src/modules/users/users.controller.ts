@@ -1,3 +1,4 @@
+import { parsePage, parseLimit } from '../../shared/utils/pagination';
 import type { Request, RequestHandler } from 'express';
 import { AppError } from '../../shared/errors/app-error';
 import { cloudinaryService, discardUnusedImage } from '../../shared/services/cloudinary.service';
@@ -106,8 +107,8 @@ export const softDeleteAccount: RequestHandler = async (req, res, next) => {
 
 export const getAllUsers: RequestHandler = async (req, res, next) => {
   try {
-    const page = Number(req.query.page ?? 1);
-    const limit = Number(req.query.limit ?? 10);
+    const page = parsePage(req.query.page);
+    const limit = parseLimit(req.query.limit);
 
     const users = await usersService.getAllUsers(page, limit);
 
