@@ -21,6 +21,12 @@ const getRequired = (key: string): string => {
   return value;
 };
 
+// The provider's sandbox sender delivers only to the account owner.
+// Preserve custom senders and keep previews on their own configuration.
+const emailFrom = process.env.EMAIL_FROM?.trim() || 'onboarding@resend.dev';
+const useProjectSender = process.env.VERCEL_ENV === 'production' &&
+  (/@resend\.dev>?$/i.test(emailFrom) || emailFrom === 'Gaza Aid <noreply@alquds.abrdns.com>');
+
 export const env = {
   NODE_ENV: process.env.NODE_ENV ?? 'development',
   PORT: toNumber(process.env.PORT, 3000),
@@ -32,7 +38,8 @@ export const env = {
   JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN ?? '7d',
   WEBHOOK_SIGNATURE_SECRET: getRequired('WEBHOOK_SIGNATURE_SECRET'),
   RESEND_API_KEY: process.env.RESEND_API_KEY,
-  EMAIL_FROM: process.env.EMAIL_FROM ?? 'onboarding@resend.dev',
+  EMAIL_FROM: emailFrom,
+  VERIFICATION_FROM: useProjectSender ? 'Quds Relief Foundation <noreply@alquds.abrdns.com>' : emailFrom,
   FRONTEND_URL: process.env.FRONTEND_URL,
   ADMIN_PANEL_URL: process.env.ADMIN_PANEL_URL,
   ALLOWED_ORIGINS: (process.env.ALLOWED_ORIGINS ?? '')
