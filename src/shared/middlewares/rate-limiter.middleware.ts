@@ -8,7 +8,7 @@ import rateLimit, {
 } from 'express-rate-limit';
 import { env } from '../../config/env';
 import { RedisStore } from 'rate-limit-redis';
-import redisClient, { redisStarted } from '../../config/redis.config';
+import redisClient, { redisStarted, withRedisTimeout } from '../../config/redis.config';
 import logger from '../utils/logger';
 
 class ResilientRedisStore implements Store {
@@ -31,7 +31,7 @@ class ResilientRedisStore implements Store {
           throw new Error('Redis is unavailable');
         }
 
-        return redisClient.sendCommand(args);
+        return withRedisTimeout(redisClient.sendCommand(args));
       },
     });
   }
@@ -246,7 +246,6 @@ export const sensitiveOpsLimiter = createLimiter({
   windowMs: 60 * 1000,
   max: 5,
   message: 'Action limit reached. Please slow down.',
-  useRedis: false,
 });
 
 /**
