@@ -14,4 +14,5 @@ export const broadcastQueue = new Queue<BroadcastJobData>('broadcast', {
     removeOnComplete: { age: 86400 },
     removeOnFail: { age: 86400 },
   },
-});broadcastQueue.on('error', () => console.warn('Broadcast queue unavailable'));
+});
+broadcastQueue.on('error', () => console.warn('Broadcast queue unavailable'));
