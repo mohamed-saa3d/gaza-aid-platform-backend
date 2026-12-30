@@ -6,6 +6,10 @@ import { bullmqConnection } from '../queues/redis.connection';
 import type { EmailJobData } from '../queues/email.queue';
 import type { BroadcastJobData } from '../queues/broadcast.queue';
 
+// BullMQ blocks on the queue marker; a new job wakes it immediately.
+// Limit idle round trips without slowing the default stalled-job checks.
+const workerOptions = { connection: bullmqConnection, drainDelay: 60 };
+
 const emailWorker = new Worker<EmailJobData>(
   'email',
   async (job: Job<EmailJobData>) => {
@@ -29,13 +33,13 @@ const emailWorker = new Worker<EmailJobData>(
       throw error;
     }
   },
-  { connection: bullmqConnection, concurrency: 10 },
+  { ...workerOptions, concurrency: 10 },
 );
 
 const broadcastWorker = new Worker<BroadcastJobData>(
   'broadcast',
   deliverCampaign,
-  { connection: bullmqConnection, concurrency: 1 },
+  { ...workerOptions, concurrency: 1 },
 );
 
 for (const worker of [emailWorker, broadcastWorker]) {
