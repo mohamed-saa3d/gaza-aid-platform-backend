@@ -5,12 +5,13 @@ export const cacheMetrics = { hits: 0, misses: 0, bypass: 0, writeFailures: 0 };
 const flights = new Map<string, Promise<void>>();
 
 export const useCache = (prefix: string, ttl: number): RequestHandler => async (req, res, next) => {
+  res.vary('X-Locale').vary('Accept-Language');
   if (!redis.isReady) {
     cacheMetrics.bypass++;
     return next();
   }
   try {
-    const key = prefix + ':' + req.originalUrl;
+    const key = prefix + ':v2:' + req.locale + ':' + req.originalUrl;
     const pending = flights.get(key);
     if (pending) await withRedisTimeout(pending);
     const cached = await withRedisTimeout(redis.get(key));
