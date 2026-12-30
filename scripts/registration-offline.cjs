@@ -67,7 +67,7 @@ async function run() {
     await post('verify-email', { email, otp }, 200);
     await post('verify-email', { email, otp }, 400);
   }
-  await post('login', { email: b.email, password: b.password }, 200);
+  await post('login', { email: ' ' + b.email.toUpperCase() + ' ', password: b.password }, 200);
   await post('register', a, 409);
   rejectMail = true;
   await post('register', input('example.net'), 502);
