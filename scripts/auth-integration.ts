@@ -304,8 +304,12 @@ async function run() {
       return result.cookies;
     };
     const donor = await post('/auth/login', credentials);
+    const otherDevice = await post('/auth/login', credentials);
+    check((await request('/users/profile', undefined, donor)).status, 200, 'reload with cookies alone');
     const renewed = await post('/auth/user/refresh', {}, donor);
     await post('/auth/user/logout', {}, renewed);
+    check((await request('/users/profile', undefined, otherDevice)).status, 200, 'second device survives logout');
+    await post('/auth/user/logout', {}, otherDevice);
     const manager = await post('/admin/login', admin);
     const rotated = await post('/admin/refresh', {}, manager);
     await post('/admin/logout', {}, rotated);
@@ -330,7 +334,7 @@ async function run() {
         disabledAdminRefresh,
       }),
     );
-    console.log('TOTAL', checks, 'SESSION cases 7');
+    console.log('TOTAL', checks, 'SESSION cases 9');
     server.close();
     await prisma.$disconnect();
     return;
@@ -370,6 +374,7 @@ async function run() {
   check((await refresh(rotated.cookies)).status, 401, 'refresh after logout denied');
   check((await refresh('userRefreshToken=invalid')).status, 401, 'invalid token returns 401');
   const active = await request('/auth/login', credentials);
+  const secondDevice = await request('/auth/login', credentials);
   check((await request('/auth/forgot-password', { email })).status, 200, 'recovery requested');
   const reset = { email, otp: mail.get(email)!, newPassword: randomUUID() };
   check(
@@ -380,6 +385,7 @@ async function run() {
   check((await request('/auth/reset-password', reset)).status, 200, 'reset success');
   check((await request('/auth/reset-password', reset)).status, 400, 'reset replay denied');
   check((await refresh(active.cookies)).status, 401, 'reset invalidates session');
+  check((await refresh(secondDevice.cookies)).status, 401, 'reset invalidates other devices');
   check((await request('/auth/login', credentials)).status, 401, 'old password rejected');
   let current = reset.newPassword;
   for (const route of ['/auth/change-password', '/users/change-password']) {

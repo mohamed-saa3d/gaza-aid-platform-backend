@@ -1,48 +1,9 @@
 import { getAccessToken } from '../../shared/middlewares/auth.middleware';
 import { rotateSession, endSession } from '../auth/sessions';
 import type { Request, RequestHandler } from 'express';
-import { env } from '../../config/env';
+import { sessionCookie, cookieBaseOptions } from '../auth/session-cookies';
 import { AppError } from '../../shared/errors/app-error';
 import { authService } from './auth.service';
-
-const getDurationInMs = (value: string): number => {
-  const normalizedValue = value.trim().toLowerCase();
-  const match = normalizedValue.match(/^(\d+)(ms|s|m|h|d)$/);
-
-  if (!match) {
-    return 7 * 24 * 60 * 60 * 1000;
-  }
-
-  const amount = Number(match[1]);
-  const unit = match[2];
-
-  const multipliers = {
-    ms: 1,
-    s: 1000,
-    m: 60 * 1000,
-    h: 60 * 60 * 1000,
-    d: 24 * 60 * 60 * 1000,
-  } as const;
-
-  return amount * multipliers[unit as keyof typeof multipliers];
-};
-
-const cookieBaseOptions = {
-  httpOnly: true,
-  path: '/',
-  sameSite: (process.env.NODE_ENV === 'production' ? 'none' : 'lax') as 'none' | 'lax',
-  secure: process.env.NODE_ENV === 'production',
-};
-
-const accessTokenCookieOptions = {
-  ...cookieBaseOptions,
-  maxAge: getDurationInMs(env.JWT_EXPIRES_IN),
-};
-
-const refreshTokenCookieOptions = {
-  ...cookieBaseOptions,
-  maxAge: getDurationInMs(env.JWT_REFRESH_EXPIRES_IN),
-};
 
 const userCookieNames = {
   access: 'userAccessToken',
@@ -77,9 +38,9 @@ export const login: RequestHandler = async (req, res, next) => {
   try {
     const { accessToken, refreshToken, user } = await authService.login(req.body);
 
-    res.cookie(userCookieNames.access, accessToken, accessTokenCookieOptions);
-    res.cookie(userCookieNames.refresh, refreshToken, refreshTokenCookieOptions);
-    res.cookie(userCookieNames.role, user.role, { ...cookieBaseOptions, maxAge: 7 * 24 * 60 * 60 * 1000 });
+    res.cookie(userCookieNames.access, accessToken, sessionCookie(accessToken));
+    res.cookie(userCookieNames.refresh, refreshToken, sessionCookie(refreshToken));
+    res.cookie(userCookieNames.role, user.role, sessionCookie(refreshToken));
 
     res.status(200).json({
       success: true,
@@ -147,9 +108,9 @@ export const refreshUserToken: RequestHandler = async (req, res, next) => {
     const { accessToken, refreshToken: rotatedRefreshToken, role } =
       await rotateSession(refreshTokenValue, false);
 
-    res.cookie(userCookieNames.access, accessToken, accessTokenCookieOptions);
-    res.cookie(userCookieNames.refresh, rotatedRefreshToken, refreshTokenCookieOptions);
-    res.cookie(userCookieNames.role, role, { ...cookieBaseOptions, maxAge: 7 * 24 * 60 * 60 * 1000 });
+    res.cookie(userCookieNames.access, accessToken, sessionCookie(accessToken));
+    res.cookie(userCookieNames.refresh, rotatedRefreshToken, sessionCookie(rotatedRefreshToken));
+    res.cookie(userCookieNames.role, role, sessionCookie(rotatedRefreshToken));
 
     res.status(200).json({
       success: true,
