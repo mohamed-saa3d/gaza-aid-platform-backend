@@ -15,7 +15,7 @@ const getAuthenticatedUserId = (req: Request): string => {
 
 export const getProfile: RequestHandler = async (req, res, next) => {
   try {
-    const user = await usersService.getProfile(getAuthenticatedUserId(req));
+    const user = res.locals.profile ?? await usersService.getProfile(getAuthenticatedUserId(req));
 
     res.status(200).json({
       success: true,

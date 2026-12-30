@@ -39,6 +39,9 @@ const broadcastWorker = new Worker<BroadcastJobData>(
 );
 
 for (const worker of [emailWorker, broadcastWorker]) {
+  worker.on('active', job => {
+    console.info(JSON.stringify({ event: 'queue', queue: worker.name, ageMs: Date.now() - job.timestamp, attempt: job.attemptsMade + 1 }));
+  });
   worker.on('error', () => console.warn('Worker connection unavailable'));
   worker.on('failed', (job) => {
     console.error(`Queue job failed: ${job?.name ?? 'unknown'}`);

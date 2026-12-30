@@ -61,7 +61,7 @@ export const getAccessToken = (req: Request, scope: AuthScope): string | null =>
 };
 
 export const authenticateUser = async (
-  req: Request, _res: Response, next: NextFunction, scope: AuthScope,
+  req: Request, _res: Response, next: NextFunction, scope: AuthScope, profile = false,
 ): Promise<void> => {
   const token = getAccessToken(req, scope);
   let claims: AuthTokenPayload;
@@ -72,7 +72,8 @@ export const authenticateUser = async (
     return next(new AppError('Unauthorized', 401));
   }
   try {
-    await checkAccess(claims, scope === 'admin');
+    const user = await checkAccess(claims, scope === 'admin', profile);
+    if (user) _res.locals.profile = user;
     req.user = claims;
     next();
   } catch (error) {
@@ -105,3 +106,7 @@ export const optionalAuth = async (req: Request, _res: Response, next: NextFunct
   }
   next();
 };
+
+// Reuse the verified snapshot only within this request. No cross-request caching.
+export const requireProfile = (req: Request, res: Response, next: NextFunction) =>
+  authenticateUser(req, res, next, 'user', true);

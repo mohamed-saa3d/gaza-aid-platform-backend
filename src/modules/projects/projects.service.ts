@@ -138,7 +138,7 @@ export const projectsService = {
 
   /**
    * Monthly project creation/completion history, derived from the real
-   * `createdAt`/`updatedAt` timestamps in the Project collection.
+   * `createdAt`/`completedAt` timestamps in the Project collection.
    *
    * Returns the last `months` buckets ending with the current month, each with a
    * running `total` (projects existing by then) and `completed` (of those, the

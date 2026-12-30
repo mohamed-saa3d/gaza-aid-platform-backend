@@ -102,6 +102,7 @@ export const createProject: RequestHandler = async (req, res, next) => {
   let uploaded: string | undefined;
   try {
     const { collectedAmount, raisedAmount, ...projectPayload } = req.body as any;
+    if (projectPayload.imageUrl) projectPayload.imgUrl = projectPayload.imageUrl;
 
     // handle file upload if present
     if (req.file && req.file.buffer) {
@@ -142,7 +143,9 @@ export const updateProject: RequestHandler = async (req, res, next) => {
     }
 
     const { collectedAmount, raisedAmount, ...projectPayload } = req.body as any;
+    if (projectPayload.imageUrl) projectPayload.imgUrl = projectPayload.imageUrl;
 
+    if (!req.file && !Object.keys(req.body).length) throw new AppError('At least one field must be provided', 400);
     let previousPublicId: string | null = null;
     if (req.file && req.file.buffer) {
       // Upload the new image first. Deleting the old asset before the new one

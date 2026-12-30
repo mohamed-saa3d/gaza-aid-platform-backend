@@ -18,8 +18,8 @@ process.env.RATE_LIMIT_MAX_READ_REQUESTS = '1000000';
 const host = '127.0.0.1';
 const url = port => 'http://' + host + ':' + port + '/api/v1';
 const concurrency = 8;
-const warmup = 400;
-const samples = 4000;
+const warmup = process.argv.includes('--quick') ? 80 : 400;
+const samples = process.argv.includes('--quick') ? 400 : 4000;
 const round = value => Number(value.toFixed(2));
 
 async function listen(server) {
@@ -120,7 +120,7 @@ async function run() {
   } });
   try {
     const trials = [];
-    for (const workers of [1, 2, 2, 1, 1, 2]) {
+    for (const workers of (process.argv.includes('--quick') ? [1, 2, 2, 1] : [1, 2, 2, 1, 1, 2])) {
       trials.push(await trial(workers, credentials));
     }
     console.log('PROFILE_RESULTS ' + JSON.stringify({

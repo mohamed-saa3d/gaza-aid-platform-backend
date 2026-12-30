@@ -43,6 +43,18 @@ async function main(){
     return
   }
   assert.ok(cacheMetrics.hits>=1)
+  const { categoriesService }=require('../dist/modules/categories/categories.service')
+  const original=categoriesService.getCategories
+  let calls=0
+  categoriesService.getCategories=async (...args)=>{
+    calls++
+    await new Promise(resolve=>setTimeout(resolve,100))
+    return original.apply(categoriesService,args)
+  }
+  const burst=await Promise.all(Array.from({length:10},()=>fetch(base+'/categories?page=1').then(r=>r.json())))
+  assert.ok(burst.every(body=>body.success))
+  assert.equal(calls,1)
+  console.log('PASS ten cold requests, one list query')
   const {broadcastQueue:q}=require('../dist/queues/broadcast.queue')
   const {Worker,QueueEvents}=require('bullmq')
   const {bullmqConnection:connection}=require('../dist/queues/redis.connection')

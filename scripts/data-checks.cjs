@@ -51,6 +51,14 @@ async function main() {
   const detail=await projectsService.getProjectById(project.id)
   assert.ok(detail.completedAt)
   assert.equal((await projectsService.getProjects(1,100)).data.find(p=>p.id===project.id).completedAt.getTime(),detail.completedAt.getTime())
+  const { donationsService }=require("../dist/modules/donations/donations.service")
+  const projectPath="/projects/"+project.id
+  assert.equal((await request(projectPath,200)).data.collectedAmount,0)
+  const donation=await db.donation.create({data:{projectId:project.id,amount:1,currency:"USD"}})
+  const event={donationId:donation.id,transactionId:randomUUID()}
+  await donationsService.handlePaymentWebhook(event)
+  await donationsService.handlePaymentWebhook(event)
+  assert.equal((await request(projectPath,200)).data.collectedAmount,1)
   const removed=[]
   cloud.deleteImage=async id=>removed.push(id)
   const avatar=async (status,size=10)=>{
@@ -70,6 +78,21 @@ async function main() {
   usersService.updateAvatar=save
   await avatar(200)
   assert.deepEqual(removed,['new','old'])
+  const admin=await db.admin.create({data:{email:randomUUID()+'@example.test',name:'Admin',passwordHash:'disabled'}})
+  const auth={authorization:'Bearer '+(await startSession(admin)).accessToken}
+  const news=await db.news.create({data:{...title,imageUrl:'https://example.test/news',imgPublicId:'news-old',descriptionAr:'وصف',descriptionEn:'description'}})
+  await db.project.update({where:{id:project.id},data:{imgPublicId:'projects-old'}})
+  for(const [kind,id] of [['news',news.id],['projects',project.id]]){
+    const path='/'+kind+'/'+id
+    await request(path,400,{method:'PUT',headers:{...auth,'Content-Type':'application/json'},body:'{}'})
+    const body=new FormData()
+    body.set('image',new Blob([Buffer.alloc(10)],{type:'image/png'}),'test.png')
+    cloud.uploadImageStream=async()=>({public_id:kind+'-new',secure_url:'https://example.test/'+kind+'-new'})
+    await request(path,200,{method:'PUT',headers:auth,body})
+    assert.ok(removed.includes(kind+'-old'))
+    const row=(await request(path,200)).data
+    assert.equal(row.imageUrl ?? row.imgUrl,'https://example.test/'+kind+'-new')
+  }
   console.log('PASS data integrity, visibility, pagination, ratings, history and uploads')
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error(e);process.exit(1)})

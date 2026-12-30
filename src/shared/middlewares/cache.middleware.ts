@@ -13,17 +13,24 @@ export const useCache = (prefix: string, ttl: number): RequestHandler => async (
   }
   try {
     const key = prefix + ':v2:' + await cacheVersion(prefix) + ':' + req.locale + ':' + req.originalUrl;
-    const pending = flights.get(key);
-    if (pending) await withRedisTimeout(pending);
-    const cached = await withRedisTimeout(redis.get(key));
-    if (cached) {
+    const serve = async () => {
+      const cached = await withRedisTimeout(redis.get(key));
+      if (!cached) return false;
       const body = JSON.parse(cached);
       cacheMetrics.hits++;
       res.json(body);
-      return;
+      return true;
+    };
+    if (await serve()) return;
+    // Concurrent GETs may all miss before the first response is ready.
+    // Elect the leader synchronously after the lookup and re-read once.
+    const pending = flights.get(key);
+    if (pending) {
+      await withRedisTimeout(pending);
+      if (res.destroyed || await serve()) return;
     }
     cacheMetrics.misses++;
-    if (flights.has(key) || res.destroyed) return next();
+    if (res.destroyed) return;
     let release!: () => void;
     const flight = new Promise<void>(resolve => { release = resolve; });
     flights.set(key, flight);

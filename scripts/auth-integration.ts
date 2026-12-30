@@ -76,7 +76,7 @@ async function run() {
     return;
   }
   if (process.argv.includes('--access')) {
-    const { requireUser, requireAdmin, optionalAuth, getAccessToken } =
+    const { requireUser, requireProfile, requireAdmin, optionalAuth, getAccessToken } =
       await import('../src/shared/middlewares/auth.middleware.js');
     const { signToken, verifyToken } = await import('../src/shared/utils/jwt.js');
     const { startSession } = await import('../src/modules/auth/sessions.js');
@@ -218,7 +218,8 @@ async function run() {
             const scope = expected.get(key);
             if (!scope) continue;
             seen.add(key);
-            check(route.stack[0].handle === (scope === 'user' ? requireUser : requireAdmin), true, key + ' guard first');
+            const guard = key === 'GET /users/profile' ? requireProfile : scope === 'user' ? requireUser : requireAdmin;
+            check(route.stack[0].handle === guard, true, key + ' guard first');
             for (const cookie of ['', scope === 'user' ? manager.cookies : donor.cookies]) {
               const result = await request(path.replace(':id', a.id), method === 'get' ? undefined : {}, cookie, 110,
                 { method: method.toUpperCase() });
@@ -268,7 +269,7 @@ async function run() {
       const originalEnv = process.env.NODE_ENV;
       try {
         prisma.user.findUnique = (() => { throw new Error('Synthetic dependency failure'); }) as typeof originalFind;
-        for (const guard of [requireUser, optionalAuth]) {
+        for (const guard of [requireUser, requireProfile, optionalAuth]) {
           const result = await invoke(guard, donor.cookies);
           check(result.req.user, undefined, 'dependency failure attaches no identity');
           check(result.failure instanceof Error, true, 'dependency failure propagates');
