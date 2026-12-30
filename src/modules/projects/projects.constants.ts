@@ -20,5 +20,6 @@ export const projectSelect = {
     },
   },
   createdAt: true,
+  completedAt: true,
   updatedAt: true,
 } satisfies Prisma.ProjectSelect;
