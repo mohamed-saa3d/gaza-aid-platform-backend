@@ -8,7 +8,7 @@ import { submitRatingValidation } from './ratings.validation';
 export const ratingsRoutes = Router();
 
 // Public aggregate: safe for unauthenticated visitors (home page rating card).
-ratingsRoutes.get('/stats', getPlatformStats);
+ratingsRoutes.get('/stats', optionalAuth, getPlatformStats);
 
 // Submission is open to guests AND authenticated users.
 //  - `optionalAuth` attaches `req.user` when a valid session exists without

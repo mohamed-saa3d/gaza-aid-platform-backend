@@ -1,3 +1,4 @@
+import { parsePage, parseLimit } from '../../shared/utils/pagination';
 import type { Request, RequestHandler } from 'express';
 import { Role } from '@prisma/client';
 import { ratingsService } from './ratings.service';
@@ -96,8 +97,8 @@ export const getPlatformStats: RequestHandler = async (req, res, next) => {
 /** Admin-only listing of submitted reviews (score/comment/date only). */
 export const getPlatformRatings: RequestHandler = async (req, res, next) => {
   try {
-    const page = Number(req.query.page ?? 1);
-    const limit = Number(req.query.limit ?? 10);
+    const page = parsePage(req.query.page);
+    const limit = parseLimit(req.query.limit);
 
     const ratings = await ratingsService.getPlatformRatings(page, limit);
 
