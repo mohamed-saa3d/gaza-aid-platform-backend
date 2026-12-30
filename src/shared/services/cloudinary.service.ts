@@ -5,7 +5,7 @@ export const cloudinaryService = {
   uploadImageStream: (fileBuffer: Buffer, folderName = 'qaza/projects') => {
     return new Promise<{ secure_url: string; public_id: string }>((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
-        { folder: folderName, resource_type: 'image' },
+        { folder: folderName, resource_type: 'image', timeout: 10000 },
         (error, result) => {
           if (error) return reject(error);
           if (!result) return reject(new Error('No result from Cloudinary')); 
@@ -20,7 +20,7 @@ export const cloudinaryService = {
 
   deleteImage: async (publicId: string) => {
     if (!publicId) return null;
-    return cloudinary.uploader.destroy(publicId);
+    return cloudinary.uploader.destroy(publicId, { timeout: 10000 });
   },
 
   extractPublicIdFromUrl: (url: string): string | null => {

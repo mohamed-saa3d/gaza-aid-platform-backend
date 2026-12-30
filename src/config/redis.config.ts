@@ -7,6 +7,7 @@ export const REDIS_COMMAND_TIMEOUT_MS = 1000;
 
 export const redisClient = createClient({
   url: redisUrl,
+  disableOfflineQueue: true,
   socket: {
     connectTimeout: 5000,
     reconnectStrategy: (retries: number) => Math.min(retries * 100, 3000),
