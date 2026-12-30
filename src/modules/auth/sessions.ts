@@ -1,3 +1,4 @@
+import { userSelect } from '../users/users.constants';
 import { createHash, randomUUID } from 'node:crypto';
 import { AdminRole, Role, type Prisma } from '@prisma/client';
 import { prisma } from '../../shared/database/prisma';
@@ -46,6 +47,15 @@ async function activePrincipal(db: Prisma.TransactionClient, payload: AuthTokenP
   return user;
 }
 
+async function checkedProfile(id: string) {
+  const row = await prisma.user.findUnique({
+    where: { id }, select: { ...userSelect, deletedAt: true, isEmailVerified: true },
+  });
+  if (!row?.isEmailVerified || row.deletedAt) throw invalid();
+  const { deletedAt, isEmailVerified, ...profile } = row;
+  return profile;
+}
+
 async function readSession(db: Prisma.TransactionClient, payload: AuthTokenPayload) {
   const where = { id: payload.sessionId! };
   const session = payload.isAdmin
@@ -56,9 +66,14 @@ async function readSession(db: Prisma.TransactionClient, payload: AuthTokenPaylo
   return session;
 }
 
-export async function checkAccess(payload: AuthTokenPayload, admin: boolean) {
+export async function checkAccess(payload: AuthTokenPayload, admin: boolean, profile = false) {
   if (!matchesScope(payload, admin)) throw invalid();
+  if (profile && !admin) {
+    const [, user] = await Promise.all([readSession(prisma, payload), checkedProfile(payload.id)]);
+    return user;
+  }
   await Promise.all([readSession(prisma, payload), activePrincipal(prisma, payload)]);
+  return undefined;
 }
 
 function parseRefresh(token: string, admin: boolean) {
