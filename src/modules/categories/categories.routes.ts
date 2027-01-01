@@ -22,7 +22,10 @@ import {
 const publicListCache: RequestHandler = (req, res, next) => {
   if (req.method !== 'GET' || req.headers.authorization || req.headers.cookie ||
       !/^\/\?limit=(?:[1-9]\d?|100)&locale=(ar|en)$/.test(req.url)) return next();
-  res.vary('Origin').vary('Cookie');
+  // This list has no viewer-specific fields. Cookie-bearing requests cannot
+  // populate it, but may reuse the same public body. Vercel rejects Vary: Cookie.
+  // Keep Origin for CORS and the language keys set by useCache.
+  res.vary('Origin');
   const json = res.json.bind(res);
   res.json = body => {
     if (res.statusCode === 200 && body?.success === true && Array.isArray(body.data)
