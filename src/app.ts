@@ -86,7 +86,11 @@ app.get('/health', (_req, res) => {
 
 // Liveness is independent of all external services. Readiness requires
 // Mongo, while a cache outage only degrades optional features.
+let firstProbe = true;
 app.get('/ready', async (_req, res) => {
+  const initial = firstProbe;
+  firstProbe = false;
+  const start = performance.now();
   res.setHeader('Cache-Control', 'no-store');
   let timer: NodeJS.Timeout | undefined;
   let mongo = false;
@@ -101,6 +105,9 @@ app.get('/ready', async (_req, res) => {
   } finally {
     clearTimeout(timer);
   }
+  // Includes connection setup if the Prisma client was idle. A first probe
+  // does not imply a cold process. Do not expose database addresses or errors.
+  res.setHeader('Server-Timing', `mongo;dur=${(performance.now() - start).toFixed(1)};desc="${initial ? 'initial probe' : 'repeat probe'}"`);
   res.status(mongo ? 200 : 503).json({ success: mongo, mongo, redis: isRedisReady() });
 });
 

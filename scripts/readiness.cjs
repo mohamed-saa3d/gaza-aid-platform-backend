@@ -15,9 +15,15 @@ async function run(){
     assert.equal(res.status,status)
     assert.equal(res.headers.get('Cache-Control'),'no-store')
     assert.ok(res.headers.get('X-Request-Id'))
+    if (path === '/ready') {
+      const timing = res.headers.get('Server-Timing')
+      assert.match(timing, /^mongo;dur=\d+\.\d;desc="(initial|repeat) probe"$/)
+      console.log('PASS readiness', status, timing)
+    }
     return res.json()
   }
   assert.equal((await check('/ready',200)).redis,redisClient.isReady)
+  assert.equal((await check('/ready',200)).mongo,true)
   prisma.$runCommandRaw=()=>new Promise(()=>{})
   assert.equal((await check('/ready',503)).mongo,false)
   assert.equal((await check('/health',200)).success,true)
