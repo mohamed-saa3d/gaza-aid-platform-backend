@@ -1,3 +1,4 @@
+import { parsePage, parseLimit } from '../../shared/utils/pagination';
 import type { RequestHandler } from 'express';
 import { AppError } from '../../shared/errors/app-error';
 import { requireAdmin } from '../../shared/authorization';
@@ -5,10 +6,6 @@ import { donationsService } from './donations.service';
 import { isMongoObjectId } from '../../shared/utils/object-id';
 import type { ParsedQs } from 'qs';
 
-const toNumber = (value: string | string[] | ParsedQs | ParsedQs[] | (string | ParsedQs)[] | undefined, fallback: number): number => {
-  const parsed = Array.isArray(value) ? Number(value[0]) : Number(value);
-  return Number.isNaN(parsed) || parsed <= 0 ? fallback : parsed;
-};
 
 export const initializeDonation: RequestHandler = async (req, res, next) => {
   try {
@@ -56,8 +53,8 @@ export const handlePaymentWebhook: RequestHandler = async (req, res, next) => {
 
 export const getDonations: RequestHandler = async (req, res, next) => {
   try {
-    const page = toNumber(req.query.page, 1);
-    const limit = toNumber(req.query.limit, 10);
+    const page = parsePage(req.query.page, 1);
+    const limit = parseLimit(req.query.limit, 10);
 
     const result = await donationsService.getAllDonations(page, limit);
 

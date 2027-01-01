@@ -2,7 +2,7 @@ import { AdminRole } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../../shared/database/prisma';
 import { AppError } from '../../shared/errors/app-error';
-import { signRefreshToken, signToken } from '../../shared/utils/jwt';
+import { startSession } from '../auth/sessions';
 import { adminSelect } from './admin.constants';
 import type { AdminLoginInput } from './admin.types';
 
@@ -31,19 +31,7 @@ export const adminService = {
     }
 
     return {
-      accessToken: signToken({
-        id: admin.id,
-        role: admin.role,
-        email: admin.email,
-        isAdmin: true,
-      }),
-      refreshToken: signRefreshToken({
-        id: admin.id,
-        role: admin.role,
-        email: admin.email,
-        isAdmin: true,
-        sessionId: crypto.randomUUID(),
-      }),
+      ...await startSession(admin),
       admin: {
         id: admin.id,
         name: admin.name,

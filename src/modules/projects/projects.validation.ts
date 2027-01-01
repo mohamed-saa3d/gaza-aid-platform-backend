@@ -17,7 +17,7 @@ export const createProjectSchema = z.object({
     collectedAmount: z.coerce.number().nonnegative('Collected amount must be non-negative').optional(),
     beneficiariesCount: z.coerce.number().int().nonnegative().optional(),
     status: z.nativeEnum(ProjectStatus),
-    isUrgent: z.coerce.boolean().optional(),
+    isUrgent: z.preprocess(value => value === 'false' ? false : value === 'true' ? true : value, z.boolean().optional()),
     /**
      * Required on create. `categoryId` is nullable in the database ONLY so that
      * deleting a category can unassign its projects without deleting them; every
@@ -38,12 +38,10 @@ export const updateProjectSchema = z.object({
     collectedAmount: z.coerce.number().nonnegative('Collected amount must be non-negative').optional(),
     beneficiariesCount: z.coerce.number().int().nonnegative().optional(),
     status: z.nativeEnum(ProjectStatus).optional(),
-    isUrgent: z.coerce.boolean().optional(),
+    isUrgent: z.preprocess(value => value === 'false' ? false : value === 'true' ? true : value, z.boolean().optional()),
     // Optional on update: omitting it keeps the current category, and an empty
     // string explicitly unassigns the project (only meaningful for a project
     // whose category was already deleted).
     categoryId: z.union([mongoObjectIdSchema, z.literal('')]).optional(),
-  }).refine((data) => Object.keys(data).length > 0, {
-    message: 'At least one field must be provided',
   }).strict(),
 });

@@ -25,7 +25,5 @@ export const createNewsSchema = z.object({
 export const updateNewsSchema = z.object({
   body: z.object({
     ...newsBase,
-  }).partial().refine((data) => Object.keys(data).length > 0, {
-    message: 'At least one field must be provided',
-  }),
+  }).partial(),
 });

@@ -7,10 +7,16 @@ export const REDIS_COMMAND_TIMEOUT_MS = 1000;
 
 export const redisClient = createClient({
   url: redisUrl,
+  disableOfflineQueue: true,
   socket: {
     connectTimeout: 5000,
     reconnectStrategy: (retries: number) => Math.min(retries * 100, 3000),
   },
+});
+
+// One subscription for all consumers waiting on the first connection.
+export const redisStarted = new Promise<void>(resolve => {
+  redisClient.once('ready', () => resolve());
 });
 
 export const isRedisReady = (): boolean => redisClient.isReady;

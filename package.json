@@ -11,13 +11,16 @@
     "build": "prisma generate && tsc",
     "postinstall": "prisma generate",
     "start": "node dist/server.js",
+    "worker": "node dist/workers/index.js",
+    "audit:indexes": "node scripts/audit-indexes.cjs",
     "dev": "concurrently \"tsx watch src/server.ts\"",
     "db:reset": "tsx scripts/reset-db.ts",
     "db:studio": "npx prisma studio",
     "docker:run": "docker run",
     "swagger:export": "tsx scripts/generate-swagger-json.ts",
     "seed": "tsx prisma/seed.ts",
-    "smoke:test": "tsx scripts/smoke-test.ts"
+    "smoke:test": "tsx scripts/smoke-test.ts",
+    "email:delivery": "node --import tsx scripts/email-delivery.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

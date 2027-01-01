@@ -34,16 +34,6 @@ export const emailService = {
   sendVerificationEmail: (to: string, otp: string) =>
     send(to, 'رمز تفعيل حسابك | Quds Relief verification code', renderVerificationHtml(otp)),
 
-  async sendPasswordResetEmail(to: string, otp: string) {
-    const { emailQueue, emailQueueEvents } = await import('../../queues/email.queue.js');
-    const message = {
-      from: env.EMAIL_FROM,
-      to,
-      subject: 'Your Qaza password reset OTP',
-      html: renderPasswordResetHtml(otp),
-    };
-
-    const job = await emailQueue.add('password-reset', message);
-    await job.waitUntilFinished(emailQueueEvents, 15_000);
-  },
+  sendPasswordResetEmail: (to: string, otp: string) =>
+    send(to, 'Gaza Aid | Password reset', renderPasswordResetHtml(otp)),
 };

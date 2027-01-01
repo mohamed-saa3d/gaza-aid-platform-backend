@@ -76,7 +76,7 @@ export const projectsService = {
       prisma.project.count({ where }),
       prisma.project.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: projectSelect,
@@ -138,7 +138,7 @@ export const projectsService = {
 
   /**
    * Monthly project creation/completion history, derived from the real
-   * `createdAt`/`updatedAt` timestamps in the Project collection.
+   * `createdAt`/`completedAt` timestamps in the Project collection.
    *
    * Returns the last `months` buckets ending with the current month, each with a
    * running `total` (projects existing by then) and `completed` (of those, the
@@ -164,42 +164,22 @@ export const projectsService = {
 
     const earliest = buckets[0].start;
 
-    // One query for every project in range; aggregation happens in memory so the
-    // result is a genuine cumulative series rather than a per-month snapshot.
-    const projects = await prisma.project.findMany({
-      where: { ...notDeletedFilter, createdAt: { gte: earliest } },
-      select: { createdAt: true, status: true },
-    });
-
-    // Baseline: projects that existed before the window, so the running total is
-    // correct rather than restarting at zero.
-    const baselineTotal = await prisma.project.count({
-      where: { ...notDeletedFilter, createdAt: { lt: earliest } },
-    });
-    const baselineCompleted = await prisma.project.count({
-      where: {
-        ...notDeletedFilter,
-        createdAt: { lt: earliest },
-        status: ProjectStatus.COMPLETED,
-      },
-    });
-
-    let runningTotal = baselineTotal;
-    let runningCompleted = baselineCompleted;
-
-    return buckets.map((bucket) => {
-      const inMonth = projects.filter(
-        (project) => project.createdAt >= bucket.start && project.createdAt < bucket.end,
-      );
-
-      runningTotal += inMonth.length;
-      runningCompleted += inMonth.filter((p) => p.status === ProjectStatus.COMPLETED).length;
-
-      return {
-        month: bucket.label,
-        total: runningTotal,
-        completed: runningCompleted,
-      };
+    // Legacy completions have no reliable timestamp. Keep them in the
+    // current snapshot only, never backdate them to project creation.
+    const completed = { ...notDeletedFilter, status: ProjectStatus.COMPLETED };
+    const [created, finished, baseline, prior, current] = await Promise.all([
+      prisma.project.findMany({ where: { ...notDeletedFilter, createdAt: { gte: earliest } }, select: { createdAt: true } }),
+      prisma.project.findMany({ where: { ...completed, completedAt: { gte: earliest } }, select: { completedAt: true } }),
+      prisma.project.count({ where: { ...notDeletedFilter, createdAt: { lt: earliest } } }),
+      prisma.project.count({ where: { ...completed, completedAt: { lt: earliest } } }),
+      prisma.project.count({ where: completed }),
+    ]);
+    let total = baseline;
+    let count = prior;
+    return buckets.map(({ start, end, label }, index) => {
+      total += created.filter(p => p.createdAt >= start && p.createdAt < end).length;
+      count += finished.filter(p => p.completedAt && p.completedAt >= start && p.completedAt < end).length;
+      return { month: label, total, completed: index === buckets.length - 1 ? current : count };
     });
   },
 
@@ -267,6 +247,7 @@ export const projectsService = {
         targetAmount: sanitizedInput.targetAmount,
         beneficiariesCount: sanitizedInput.beneficiariesCount,
         status: projectStatus,
+        completedAt: projectStatus === ProjectStatus.COMPLETED ? new Date() : null,
         isUrgent: sanitizedInput.isUrgent ?? false,
         category: { connect: { id: categoryId } },
       } as any,
@@ -335,6 +316,8 @@ export const projectsService = {
               ? { category: { connect: { id: sanitizedInput.categoryId } } }
               : {}),
           status: updatedStatus,
+          ...(updatedStatus !== existingProject.status
+            ? { completedAt: updatedStatus === ProjectStatus.COMPLETED ? new Date() : null } : {}),
         } as any,
         select: projectSelect as any,
       });

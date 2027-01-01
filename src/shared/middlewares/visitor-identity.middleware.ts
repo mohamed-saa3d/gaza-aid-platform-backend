@@ -27,8 +27,8 @@ const isLikelyVisitorId = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
 
 /**
- * Guarantees `req.visitorKey` (a hash) exists for every request, minting a new
- * cookie when the visitor does not have one yet. Mounted globally so the value is
+ * Guarantees `req.visitorKey` (a hash) exists for ratings requests, minting a new
+ * cookie when the visitor does not have one yet. Mounted on the ratings router so the value is
  * stable across the whole visit, but the cookie is only ever *created* when
  * needed — ordinary browsing by an established visitor writes nothing.
  */

@@ -39,8 +39,9 @@ model Project {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
+  completedAt DateTime?
 
   @@index([status])
   @@index([isUrgent])
-  @@index([createdAt])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
 }

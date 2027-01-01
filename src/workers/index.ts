@@ -1,3 +1,4 @@
+import { deliverCampaign } from './campaign';
 import { Job, Worker } from 'bullmq';
 import { resend, resendConfigured } from '../shared/services/email/email.transporter';
 import { prisma } from '../shared/database/prisma';
@@ -5,14 +6,15 @@ import { bullmqConnection } from '../queues/redis.connection';
 import type { EmailJobData } from '../queues/email.queue';
 import type { BroadcastJobData } from '../queues/broadcast.queue';
 
+// BullMQ blocks on the queue marker; a new job wakes it immediately.
+// Limit idle round trips without slowing the default stalled-job checks.
+const workerOptions = { connection: bullmqConnection, drainDelay: 60 };
+
 const emailWorker = new Worker<EmailJobData>(
   'email',
   async (job: Job<EmailJobData>) => {
     if (!resendConfigured) {
-      console.log(
-        `[Mock Email] Sent to ${job.data.to} (Subject: ${job.data.subject}) - Content hidden for security.`,
-      );
-      return;
+      throw new Error('Mail provider unavailable');
     }
 
     try {
@@ -27,33 +29,26 @@ const emailWorker = new Worker<EmailJobData>(
         throw error;
       }
     } catch (error: unknown) {
-      console.error('[EmailService] Resend delivery failed.', error);
+      console.error('[EmailService] Resend delivery failed.');
       throw error;
     }
   },
-  { connection: bullmqConnection, concurrency: 10 },
+  { ...workerOptions, concurrency: 10 },
 );
 
 const broadcastWorker = new Worker<BroadcastJobData>(
   'broadcast',
-  async (job: Job<BroadcastJobData>) => {
-    const subscribers = await prisma.subscriber.findMany({
-      where: { isActive: true },
-      select: { email: true },
-    });
-
-    for (const subscriber of subscribers) {
-      console.log(
-        `[Mock Broadcast] Queued message for ${subscriber.email} (Subject: ${job.data.subject}) - Content hidden for security.`,
-      );
-    }
-  },
-  { connection: bullmqConnection, concurrency: 1 },
+  deliverCampaign,
+  { ...workerOptions, concurrency: 1 },
 );
 
 for (const worker of [emailWorker, broadcastWorker]) {
-  worker.on('failed', (job, error) => {
-    console.error(`Queue job failed: ${job?.name ?? 'unknown'}`, error);
+  worker.on('active', job => {
+    console.info(JSON.stringify({ event: 'queue', queue: worker.name, ageMs: Date.now() - job.timestamp, attempt: job.attemptsMade + 1 }));
+  });
+  worker.on('error', () => console.warn('Worker connection unavailable'));
+  worker.on('failed', (job) => {
+    console.error(`Queue job failed: ${job?.name ?? 'unknown'}`);
   });
 }
 

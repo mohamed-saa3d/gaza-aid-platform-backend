@@ -1,0 +1,126 @@
+{
+  "Before": {
+    "node": "v22.24.0",
+    "parallelism": 9,
+    "concurrency": 8,
+    "warmup": 80,
+    "trials": [
+      {
+        "workers": 1,
+        "distribution": [
+          400
+        ],
+        "count": 400,
+        "failures": 0,
+        "elapsedMs": 4321.68,
+        "rps": 92.56,
+        "p50Ms": 68.42,
+        "p95Ms": 175.83,
+        "p99Ms": 361.34
+      },
+      {
+        "workers": 2,
+        "distribution": [
+          200,
+          200
+        ],
+        "count": 400,
+        "failures": 0,
+        "elapsedMs": 7711.06,
+        "rps": 51.87,
+        "p50Ms": 120.69,
+        "p95Ms": 396.48,
+        "p99Ms": 472.45
+      },
+      {
+        "workers": 2,
+        "distribution": [
+          200,
+          200
+        ],
+        "count": 400,
+        "failures": 0,
+        "elapsedMs": 5334.81,
+        "rps": 74.98,
+        "p50Ms": 84.2,
+        "p95Ms": 262.99,
+        "p99Ms": 367.22
+      },
+      {
+        "workers": 1,
+        "distribution": [
+          400
+        ],
+        "count": 400,
+        "failures": 0,
+        "elapsedMs": 3900.18,
+        "rps": 102.56,
+        "p50Ms": 68.9,
+        "p95Ms": 142.97,
+        "p99Ms": 183.39
+      }
+    ]
+  },
+  "After": {
+    "node": "v22.24.0",
+    "parallelism": 9,
+    "concurrency": 8,
+    "warmup": 80,
+    "trials": [
+      {
+        "workers": 1,
+        "distribution": [
+          400
+        ],
+        "count": 400,
+        "failures": 0,
+        "elapsedMs": 3580.64,
+        "rps": 111.71,
+        "p50Ms": 61.2,
+        "p95Ms": 150.2,
+        "p99Ms": 370
+      },
+      {
+        "workers": 2,
+        "distribution": [
+          200,
+          200
+        ],
+        "count": 400,
+        "failures": 0,
+        "elapsedMs": 4295.06,
+        "rps": 93.13,
+        "p50Ms": 74.04,
+        "p95Ms": 171.32,
+        "p99Ms": 212.91
+      },
+      {
+        "workers": 2,
+        "distribution": [
+          200,
+          200
+        ],
+        "count": 400,
+        "failures": 0,
+        "elapsedMs": 2617.23,
+        "rps": 152.83,
+        "p50Ms": 46.02,
+        "p95Ms": 100.15,
+        "p99Ms": 133.4
+      },
+      {
+        "workers": 1,
+        "distribution": [
+          400
+        ],
+        "count": 400,
+        "failures": 0,
+        "elapsedMs": 4467.54,
+        "rps": 89.53,
+        "p50Ms": 73.88,
+        "p95Ms": 186.79,
+        "p99Ms": 256.01
+      }
+    ]
+  }
+}

@@ -1,6 +1,7 @@
+import { parsePage, parseLimit } from '../../shared/utils/pagination';
 import type { Request, RequestHandler } from 'express';
 import { AppError } from '../../shared/errors/app-error';
-import { cloudinaryService } from '../../shared/services/cloudinary.service';
+import { cloudinaryService, discardUnusedImage } from '../../shared/services/cloudinary.service';
 import { usersService } from './users.service';
 import type { ChangePasswordInput, UpdateProfileInput } from './users.types';
 
@@ -14,7 +15,7 @@ const getAuthenticatedUserId = (req: Request): string => {
 
 export const getProfile: RequestHandler = async (req, res, next) => {
   try {
-    const user = await usersService.getProfile(getAuthenticatedUserId(req));
+    const user = res.locals.profile ?? await usersService.getProfile(getAuthenticatedUserId(req));
 
     res.status(200).json({
       success: true,
@@ -46,6 +47,7 @@ export const updateProfile: RequestHandler = async (req, res, next) => {
 };
 
 export const updateUserAvatar: RequestHandler = async (req, res, next) => {
+  let uploaded: string | undefined;
   try {
     const userId = getAuthenticatedUserId(req);
 
@@ -54,23 +56,19 @@ export const updateUserAvatar: RequestHandler = async (req, res, next) => {
     }
 
     const existingUser = await usersService.getProfile(userId);
-    if (existingUser.avatarPublicId) {
-      try {
-        await cloudinaryService.deleteImage(existingUser.avatarPublicId);
-      } catch (err) {
-        // Ignore errors if previous image was not found or deleted
-      }
-    }
-
     const uploadResult = await cloudinaryService.uploadImageStream(req.file.buffer, 'qaza/users');
+    uploaded = uploadResult.public_id;
     const user = await usersService.updateAvatar(userId, uploadResult.secure_url, uploadResult.public_id);
+    uploaded = undefined;
 
+    await discardUnusedImage(existingUser.avatarPublicId);
     res.status(200).json({
       success: true,
       message: 'Avatar updated successfully',
       data: user,
     });
   } catch (error) {
+    await discardUnusedImage(uploaded);
     next(error);
   }
 };
@@ -109,8 +107,8 @@ export const softDeleteAccount: RequestHandler = async (req, res, next) => {
 
 export const getAllUsers: RequestHandler = async (req, res, next) => {
   try {
-    const page = Number(req.query.page ?? 1);
-    const limit = Number(req.query.limit ?? 10);
+    const page = parsePage(req.query.page);
+    const limit = parseLimit(req.query.limit);
 
     const users = await usersService.getAllUsers(page, limit);
 
@@ -126,7 +124,7 @@ export const getAllUsers: RequestHandler = async (req, res, next) => {
 
 export const getUserDonations: RequestHandler = async (req, res, next) => {
   try {
-    const donations = await usersService.getUserDonations(getAuthenticatedUserId(req));
+    const donations = await usersService.getUserDonations(getAuthenticatedUserId(req), parsePage(req.query.page), parseLimit(req.query.limit, 100));
 
     res.status(200).json({
       success: true,

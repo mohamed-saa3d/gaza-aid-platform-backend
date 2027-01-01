@@ -1,3 +1,5 @@
+import { prisma } from './shared/database/prisma';
+import { isRedisReady } from './config/redis.config';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Request } from 'express';
@@ -21,7 +23,6 @@ import { ratingsRoutes } from './modules/ratings/ratings.routes';
 import { settingsRoutes } from './modules/settings/settings.routes';
 import { requestLoggerMiddleware } from './shared/middlewares/request-logger.middleware';
 import { localeMiddleware } from './shared/middlewares/locale.middleware';
-import { visitorIdentityMiddleware } from './shared/middlewares/visitor-identity.middleware';
 import { globalRateLimiter } from './shared/middlewares/rate-limiter.middleware';
 import { errorMiddleware } from './shared/errors/error.middleware';
 
@@ -33,6 +34,7 @@ const allowedOrigins = env.ALLOWED_ORIGINS.length > 0
 
 app.set('trust proxy', 1);
 app.use(helmet());
+app.use(requestLoggerMiddleware);
 const browserCors = cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.includes(origin)) {
@@ -50,6 +52,7 @@ app.use((req, res, next) => {
     !req.headers.origin &&
     [
       '/health',
+      '/ready',
       `${env.API_PREFIX}/payments/webhook`,
       `${env.API_PREFIX}/donations/webhook`,
     ].includes(req.path);
@@ -75,14 +78,43 @@ app.use(
     },
   }),
 );
+app.get('/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ success: true, message: 'Backend is healthy' });
+});
+
+// Liveness is independent of all external services. Readiness requires
+// Mongo, while a cache outage only degrades optional features.
+let firstProbe = true;
+app.get('/ready', async (_req, res) => {
+  const initial = firstProbe;
+  firstProbe = false;
+  const start = performance.now();
+  res.setHeader('Cache-Control', 'no-store');
+  let timer: NodeJS.Timeout | undefined;
+  let mongo = false;
+  try {
+    const result = await Promise.race([
+      prisma.$runCommandRaw({ ping: 1 }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error()), 1500); }),
+    ]);
+    mongo = result.ok === 1;
+  } catch {
+    mongo = false;
+  } finally {
+    clearTimeout(timer);
+  }
+  // Includes connection setup if the Prisma client was idle. A first probe
+  // does not imply a cold process. Do not expose database addresses or errors.
+  res.setHeader('Server-Timing', `mongo;dur=${(performance.now() - start).toFixed(1)};desc="${initial ? 'initial probe' : 'repeat probe'}"`);
+  res.status(mongo ? 200 : 503).json({ success: mongo, mongo, redis: isRedisReady() });
+});
+
 app.use(cookieParser());
-app.use(requestLoggerMiddleware);
+
 // Resolves the validated content locale for every request (query -> header ->
 // Accept-Language -> Arabic default). Public localized responses use `req.locale`.
 app.use(localeMiddleware);
-// Establishes a hashed, non-PII visitor identity (server-issued httpOnly cookie)
-// so guests can rate the platform without an account. Never blocks a request.
-app.use(visitorIdentityMiddleware);
 // Auth routes are exempt here and guarded by their own dedicated limiters
 // (loginLimiter / registerLimiter / otpLimiter) inside authRoutes.
 app.use((req, res, next) => {
@@ -95,11 +127,6 @@ app.use((req, res, next) => {
   // one for mutations. Each limiter only counts the methods it owns, so public
   // browsing can never consume (or exhaust) the mutation budget.
   globalRateLimiter(req, res, next);
-});
-
-app.get('/health', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  res.status(200).json({ success: true, message: 'Backend is healthy' });
 });
 
 if (env.NODE_ENV !== 'production') {
@@ -126,8 +153,7 @@ app.use(`${env.API_PREFIX}/ratings`, ratingsRoutes);
 app.use(`${env.API_PREFIX}/settings`, settingsRoutes);
 
 app.use((req, res) => {
-  console.warn(`[404] Frontend tried to reach: ${req.method} ${req.originalUrl}`);
-  res.status(404).json({ success: false, message: `Route ${req.originalUrl} not found` });
+  res.status(404).json({ success: false, message: 'Route not found' });
 });
 
 app.use(errorMiddleware);

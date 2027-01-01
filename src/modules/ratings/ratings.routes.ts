@@ -1,3 +1,4 @@
+import { visitorIdentityMiddleware } from '../../shared/middlewares/visitor-identity.middleware';
 import { Router } from 'express';
 import { requireAdmin, optionalAuth } from '../../shared/authorization';
 import { validateRequest } from '../../shared/middlewares/validate.middleware';
@@ -6,14 +7,15 @@ import { submitRating, getPlatformRatings, getPlatformStats } from './ratings.co
 import { submitRatingValidation } from './ratings.validation';
 
 export const ratingsRoutes = Router();
+ratingsRoutes.use(visitorIdentityMiddleware);
 
 // Public aggregate: safe for unauthenticated visitors (home page rating card).
-ratingsRoutes.get('/stats', getPlatformStats);
+ratingsRoutes.get('/stats', optionalAuth, getPlatformStats);
 
 // Submission is open to guests AND authenticated users.
 //  - `optionalAuth` attaches `req.user` when a valid session exists without
 //    requiring one, so a logged-in visitor is attributed to their account.
-//  - `ratingSubmitLimiter` throttles repeated submissions per visitor.
+//  - `ratingSubmitLimiter` throttles repeated submissions per IP and route group.
 ratingsRoutes.post(
   '/',
   ratingSubmitLimiter,

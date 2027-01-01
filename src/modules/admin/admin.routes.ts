@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { loginLimiter } from '../../shared/middlewares/rate-limiter.middleware';
+import { loginLimiter, loginAccountLimiter, generalAuthLimiter } from '../../shared/middlewares/rate-limiter.middleware';
 import { requireAdmin } from '../../shared/authorization';
 import { validateRequest } from '../../shared/middlewares/validate.middleware';
 import {
@@ -20,7 +20,7 @@ import { refreshTokenSchema } from '../auth/auth.validation';
  */
 export const adminRoutes = Router();
 
-adminRoutes.post('/login', loginLimiter, validateRequest(adminLoginSchema), adminLogin);
-adminRoutes.post('/refresh', loginLimiter, validateRequest(refreshTokenSchema), refreshAdminToken);
-adminRoutes.post('/logout', loginLimiter, logoutAdmin);
+adminRoutes.post('/login', loginLimiter, validateRequest(adminLoginSchema), loginAccountLimiter, adminLogin);
+adminRoutes.post('/refresh', generalAuthLimiter, validateRequest(refreshTokenSchema), refreshAdminToken);
+adminRoutes.post('/logout', logoutAdmin);
 adminRoutes.get('/profile', requireAdmin, getAdminProfile);
