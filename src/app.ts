@@ -23,7 +23,6 @@ import { ratingsRoutes } from './modules/ratings/ratings.routes';
 import { settingsRoutes } from './modules/settings/settings.routes';
 import { requestLoggerMiddleware } from './shared/middlewares/request-logger.middleware';
 import { localeMiddleware } from './shared/middlewares/locale.middleware';
-import { visitorIdentityMiddleware } from './shared/middlewares/visitor-identity.middleware';
 import { globalRateLimiter } from './shared/middlewares/rate-limiter.middleware';
 import { errorMiddleware } from './shared/errors/error.middleware';
 
@@ -116,9 +115,6 @@ app.use(cookieParser());
 // Resolves the validated content locale for every request (query -> header ->
 // Accept-Language -> Arabic default). Public localized responses use `req.locale`.
 app.use(localeMiddleware);
-// The only consumer of guest identity is the ratings module. Avoid creating
-// a new visitor for anonymous list fetches and server-side prerendering.
-app.use(`${env.API_PREFIX}/ratings`, visitorIdentityMiddleware);
 // Auth routes are exempt here and guarded by their own dedicated limiters
 // (loginLimiter / registerLimiter / otpLimiter) inside authRoutes.
 app.use((req, res, next) => {
