@@ -6,6 +6,7 @@ export const cacheMetrics = { hits: 0, misses: 0, bypass: 0, writeFailures: 0 };
 const flights = new Map<string, Promise<void>>();
 
 export const useCache = (prefix: string, ttl: number): RequestHandler => async (req, res, next) => {
+  res.setHeader('X-Origin-Cache', 'BYPASS');
   res.vary('X-Locale').vary('Accept-Language');
   if (!redis.isReady) {
     cacheMetrics.bypass++;
@@ -18,6 +19,7 @@ export const useCache = (prefix: string, ttl: number): RequestHandler => async (
       if (!cached) return false;
       const body = JSON.parse(cached);
       cacheMetrics.hits++;
+      res.setHeader('X-Origin-Cache', 'HIT');
       res.json(body);
       return true;
     };
@@ -30,6 +32,7 @@ export const useCache = (prefix: string, ttl: number): RequestHandler => async (
       if (res.destroyed || await serve()) return;
     }
     cacheMetrics.misses++;
+    res.setHeader('X-Origin-Cache', 'MISS');
     if (res.destroyed) return;
     let release!: () => void;
     const flight = new Promise<void>(resolve => { release = resolve; });

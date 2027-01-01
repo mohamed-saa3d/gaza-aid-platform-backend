@@ -23,7 +23,6 @@ import { ratingsRoutes } from './modules/ratings/ratings.routes';
 import { settingsRoutes } from './modules/settings/settings.routes';
 import { requestLoggerMiddleware } from './shared/middlewares/request-logger.middleware';
 import { localeMiddleware } from './shared/middlewares/locale.middleware';
-import { visitorIdentityMiddleware } from './shared/middlewares/visitor-identity.middleware';
 import { globalRateLimiter } from './shared/middlewares/rate-limiter.middleware';
 import { errorMiddleware } from './shared/errors/error.middleware';
 
@@ -86,7 +85,11 @@ app.get('/health', (_req, res) => {
 
 // Liveness is independent of all external services. Readiness requires
 // Mongo, while a cache outage only degrades optional features.
+let firstProbe = true;
 app.get('/ready', async (_req, res) => {
+  const initial = firstProbe;
+  firstProbe = false;
+  const start = performance.now();
   res.setHeader('Cache-Control', 'no-store');
   let timer: NodeJS.Timeout | undefined;
   let mongo = false;
@@ -101,6 +104,9 @@ app.get('/ready', async (_req, res) => {
   } finally {
     clearTimeout(timer);
   }
+  // Includes connection setup if the Prisma client was idle. A first probe
+  // does not imply a cold process. Do not expose database addresses or errors.
+  res.setHeader('Server-Timing', `mongo;dur=${(performance.now() - start).toFixed(1)};desc="${initial ? 'initial probe' : 'repeat probe'}"`);
   res.status(mongo ? 200 : 503).json({ success: mongo, mongo, redis: isRedisReady() });
 });
 
@@ -109,9 +115,6 @@ app.use(cookieParser());
 // Resolves the validated content locale for every request (query -> header ->
 // Accept-Language -> Arabic default). Public localized responses use `req.locale`.
 app.use(localeMiddleware);
-// Establishes a hashed, non-PII visitor identity (server-issued httpOnly cookie)
-// so guests can rate the platform without an account. Never blocks a request.
-app.use(visitorIdentityMiddleware);
 // Auth routes are exempt here and guarded by their own dedicated limiters
 // (loginLimiter / registerLimiter / otpLimiter) inside authRoutes.
 app.use((req, res, next) => {
